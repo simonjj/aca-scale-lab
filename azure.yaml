@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: aca-scaler-lab
+metadata:
+  template: simonjj/aca-scaler-lab
+  description: Azure Container Apps Performance Testing Harness — deploy, load-test, and compare ACA scaling configurations.
+
+infra:
+  provider: bicep
+  path: ./infra
+  module: main
+
+# No application services to deploy via azd — infrastructure only.
+# The simulation app is deployed as a container image via Bicep.
+# Use the CLI tool to run tests after deployment.
+
+hooks:
+  postprovision:
+    windows:
+      shell: pwsh
+      run: |
+        Write-Host ""
+        Write-Host "============================================" -ForegroundColor Green
+        Write-Host "  ACA Scale Lab — Deployment Complete! " -ForegroundColor Green
+        Write-Host "============================================" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Your simulation app is live at:"
+        Write-Host "  $env:AZURE_CONTAINER_APP_URL" -ForegroundColor Cyan
+        Write-Host ""
+        Write-Host "Next steps:" -ForegroundColor Yellow
+        Write-Host "  1. Install Python dependencies:"
+        Write-Host "     pip install -r requirements.txt"
+        Write-Host ""
+        Write-Host "  2. Generate a test config pointing to your app:"
+        Write-Host "     python -m cli init --output my-test.yaml"
+        Write-Host ""
+        Write-Host "  3. Edit my-test.yaml — set external_url to:"
+        Write-Host "     $env:AZURE_CONTAINER_APP_URL" -ForegroundColor Cyan
+        Write-Host ""
+        Write-Host "  4. Run a performance test:"
+        Write-Host "     python -m cli --config my-test.yaml run"
+        Write-Host ""
+        Write-Host "  5. View the report:"
+        Write-Host "     python -m cli report --list"
+        Write-Host ""
+        Write-Host "Documentation: https://github.com/simonjj/aca-scaler-lab"
+        Write-Host ""
+      continueOnError: true
+    posix:
+      shell: bash
+      run: |
+        echo ""
+        echo "============================================"
+        echo "  ACA Scale Lab — Deployment Complete!"
+        echo "============================================"
+        echo ""
+        echo "Your simulation app is live at:"
+        echo "  ${AZURE_CONTAINER_APP_URL}"
+        echo ""
+        echo "Next steps:"
+        echo "  1. pip install -r requirements.txt"
+        echo "  2. python -m cli init --output my-test.yaml"
+        echo "  3. Edit my-test.yaml — set external_url to: ${AZURE_CONTAINER_APP_URL}"
+        echo "  4. python -m cli --config my-test.yaml run"
+        echo "  5. python -m cli report --list"
+        echo ""
+        echo "Documentation: https://github.com/simonjj/aca-scaler-lab"
+        echo ""
+      continueOnError: true

@@ -1,0 +1,71 @@
+version: "3.9"
+
+services:
+  # ---------- Target: the simulation app ----------
+  simulation-app:
+    build:
+      context: ../simulation-app
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    environment:
+      PORT: "80"
+      WORKERS: "4"
+      RESPONSE_DELAY_MS: "15"
+      DELAY_VARIANCE_MS: "10"
+      CPU_BURN_MS: "2"
+      ERROR_RATE: "0.005"
+      RESPONSE_SIZE_BYTES: "512"
+      MEMORY_BLOAT_MB: "0"
+      STARTUP_DELAY_S: "0"
+      READINESS_DELAY_S: "0"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:80/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  # ---------- Load generator: JMeter ----------
+  load-test:
+    image: justb4/jmeter:latest
+    build:
+      context: .
+      dockerfile: jmeter.Dockerfile
+    volumes:
+      - ../load-tests/scenarios:/tests:ro
+      - ./results:/results
+    environment:
+      webapp_host: "simulation-app"
+      webapp_protocol: "http"
+      webapp_path: "/"
+      threads: "50"
+      duration: "120"
+      ramp_up: "30"
+    command: >-
+      -n
+      -t /tests/baseline.jmx
+      -JTARGET_HOST=simulation-app
+      -JTARGET_PORT=80
+      -JTARGET_PROTOCOL=http
+      -JTHREADS=50
+      -JDURATION=120
+      -JRAMP_UP=30
+      -l /results/results.jtl
+      -e
+      -o /results/dashboard
+    depends_on:
+      simulation-app:
+        condition: service_healthy
+
+  # ---------- Dashboard viewer ----------
+  results-viewer:
+    image: nginx:alpine
+    ports:
+      - "9090:80"
+    volumes:
+      - ./results/dashboard:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      load-test:
+        condition: service_completed_successfully

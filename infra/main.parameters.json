@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": {
+      "value": "${AZURE_ENV_NAME}"
+    },
+    "location": {
+      "value": "${AZURE_LOCATION}"
+    },
+    "containerImage": {
+      "value": "simon.azurecr.io/simulation-app:latest"
+    },
+    "targetPort": {
+      "value": 8080
+    },
+    "containerCpu": {
+      "value": "0.5"
+    },
+    "containerMemory": {
+      "value": "1Gi"
+    },
+    "minReplicas": {
+      "value": 1
+    },
+    "maxReplicas": {
+      "value": 10
+    },
+    "deployLoadTesting": {
+      "value": true
+    },
+    "responseDelayMs": {
+      "value": "15"
+    },
+    "delayVarianceMs": {
+      "value": "10"
+    },
+    "cpuBurnMs": {
+      "value": "2"
+    },
+    "errorRate": {
+      "value": "0.005"
+    },
+    "responseSizeBytes": {
+      "value": "512"
+    },
+    "workers": {
+      "value": "4"
+    }
+  }
+}

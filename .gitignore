@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.env
+.env.*
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.vs/
+
+# Java
+target/
+*.class
+*.jar
+.gradle/
+build/
+
+# Logs and temp files
+*.log
+logs/
+*.tmp
+*.swp
+tmp/
+
+# IDE settings
+.vscode/
+.idea/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Azure CLI
+.azure/
+azureProfile.json
+az.sess
+
+# Test data, reports, and artifacts (keep separate from app code)
+artifacts/
+tests/scale-matrix*/
+tests/full-comparison/
+*.png
+*.jpg
+
+# Session-specific files
+first-windows-run-report.md
+ecommerce-e2e-report.md
+final-e2e-test-report.md
+ecommerce-test.yaml
+git-instructions.md
+post-e2e-run-instructions.md
+queries-analytics.md
+queries-ops.md
+error.png
+performance-test-screenshot.png
+Screenshot*.png
+
+# UV lock (reproducible from pyproject.toml)
+uv.lock
+
+# pytest cache
+.pytest_cache/

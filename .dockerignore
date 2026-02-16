@@ -1,0 +1,23 @@
+# General
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Node.js
+node_modules/
+
+# Build artifacts
+dist/
+build/
+logs/
+*.log

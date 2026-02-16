@@ -1,0 +1,310 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.40.2.10011",
+      "templateHash": "17838159846448334747"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "metadata": {
+        "description": "Azure region for all resources."
+      }
+    },
+    "environmentName": {
+      "type": "string",
+      "metadata": {
+        "description": "Base name for all resources. Used to generate unique names."
+      }
+    },
+    "containerImage": {
+      "type": "string",
+      "defaultValue": "simon.azurecr.io/simulation-app:latest",
+      "metadata": {
+        "description": "Container image for the simulation app. Defaults to the public helloworld image."
+      }
+    },
+    "targetPort": {
+      "type": "int",
+      "defaultValue": 8080,
+      "metadata": {
+        "description": "Target port exposed by the simulation app container."
+      }
+    },
+    "containerCpu": {
+      "type": "string",
+      "defaultValue": "0.5",
+      "metadata": {
+        "description": "CPU allocation per replica (e.g., 0.5, 1, 2)."
+      }
+    },
+    "containerMemory": {
+      "type": "string",
+      "defaultValue": "1Gi",
+      "metadata": {
+        "description": "Memory allocation per replica (e.g., 1Gi, 2Gi)."
+      }
+    },
+    "minReplicas": {
+      "type": "int",
+      "defaultValue": 1,
+      "metadata": {
+        "description": "Minimum replica count for the container app."
+      }
+    },
+    "maxReplicas": {
+      "type": "int",
+      "defaultValue": 10,
+      "metadata": {
+        "description": "Maximum replica count for the container app."
+      }
+    },
+    "deployLoadTesting": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Deploy Azure Load Testing resource."
+      }
+    },
+    "responseDelayMs": {
+      "type": "string",
+      "defaultValue": "15",
+      "metadata": {
+        "description": "Simulated response delay in milliseconds."
+      }
+    },
+    "delayVarianceMs": {
+      "type": "string",
+      "defaultValue": "10",
+      "metadata": {
+        "description": "Simulated delay variance in milliseconds."
+      }
+    },
+    "cpuBurnMs": {
+      "type": "string",
+      "defaultValue": "2",
+      "metadata": {
+        "description": "Simulated CPU burn time in milliseconds."
+      }
+    },
+    "errorRate": {
+      "type": "string",
+      "defaultValue": "0.005",
+      "metadata": {
+        "description": "Simulated error rate (0.0 to 1.0)."
+      }
+    },
+    "responseSizeBytes": {
+      "type": "string",
+      "defaultValue": "512",
+      "metadata": {
+        "description": "Response body size in bytes."
+      }
+    },
+    "workers": {
+      "type": "string",
+      "defaultValue": "4",
+      "metadata": {
+        "description": "Number of uvicorn workers."
+      }
+    }
+  },
+  "variables": {
+    "containerAppName": "[format('{0}-app', parameters('environmentName'))]",
+    "containerEnvName": "[format('{0}-env', parameters('environmentName'))]",
+    "loadTestingName": "[format('{0}-alt', parameters('environmentName'))]",
+    "logAnalyticsName": "[format('{0}-logs', parameters('environmentName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2022-10-01",
+      "name": "[variables('logAnalyticsName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": 90
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('containerEnvName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "appLogsConfiguration": {
+          "destination": "log-analytics",
+          "logAnalyticsConfiguration": {
+            "customerId": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName')), '2022-10-01').customerId]",
+            "sharedKey": "[listKeys(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName')), '2022-10-01').primarySharedKey]"
+          }
+        },
+        "workloadProfiles": [
+          {
+            "name": "Consumption",
+            "workloadProfileType": "Consumption"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('containerAppName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[resourceId('Microsoft.App/managedEnvironments', variables('containerEnvName'))]",
+        "workloadProfileName": "Consumption",
+        "configuration": {
+          "ingress": {
+            "external": true,
+            "targetPort": "[parameters('targetPort')]"
+          },
+          "activeRevisionsMode": "single"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "[variables('containerAppName')]",
+              "image": "[parameters('containerImage')]",
+              "env": [
+                {
+                  "name": "RESPONSE_DELAY_MS",
+                  "value": "[parameters('responseDelayMs')]"
+                },
+                {
+                  "name": "DELAY_VARIANCE_MS",
+                  "value": "[parameters('delayVarianceMs')]"
+                },
+                {
+                  "name": "CPU_BURN_MS",
+                  "value": "[parameters('cpuBurnMs')]"
+                },
+                {
+                  "name": "ERROR_RATE",
+                  "value": "[parameters('errorRate')]"
+                },
+                {
+                  "name": "RESPONSE_SIZE_BYTES",
+                  "value": "[parameters('responseSizeBytes')]"
+                },
+                {
+                  "name": "WORKERS",
+                  "value": "[parameters('workers')]"
+                },
+                {
+                  "name": "PORT",
+                  "value": "[string(parameters('targetPort'))]"
+                }
+              ],
+              "resources": {
+                "cpu": "[json(parameters('containerCpu'))]",
+                "memory": "[parameters('containerMemory')]"
+              },
+              "probes": [
+                {
+                  "type": "liveness",
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "[parameters('targetPort')]",
+                    "scheme": "HTTP"
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 30,
+                  "failureThreshold": 5,
+                  "timeoutSeconds": 5
+                },
+                {
+                  "type": "readiness",
+                  "httpGet": {
+                    "path": "/ready",
+                    "port": "[parameters('targetPort')]",
+                    "scheme": "HTTP"
+                  },
+                  "initialDelaySeconds": 5,
+                  "periodSeconds": 30,
+                  "failureThreshold": 5,
+                  "timeoutSeconds": 5
+                },
+                {
+                  "type": "startup",
+                  "httpGet": {
+                    "path": "/health",
+                    "port": "[parameters('targetPort')]",
+                    "scheme": "HTTP"
+                  },
+                  "initialDelaySeconds": 2,
+                  "periodSeconds": 5,
+                  "failureThreshold": 10,
+                  "timeoutSeconds": 5
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": "[parameters('maxReplicas')]",
+            "rules": [
+              {
+                "name": "http-scaling",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "10"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', variables('containerEnvName'))]"
+      ]
+    },
+    {
+      "condition": "[parameters('deployLoadTesting')]",
+      "type": "Microsoft.LoadTestService/loadTests",
+      "apiVersion": "2022-12-01",
+      "name": "[variables('loadTestingName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      }
+    }
+  ],
+  "outputs": {
+    "AZURE_CONTAINER_APP_URL": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.App/containerApps', variables('containerAppName')), '2023-05-01').configuration.ingress.fqdn)]"
+    },
+    "AZURE_CONTAINER_APP_NAME": {
+      "type": "string",
+      "value": "[variables('containerAppName')]"
+    },
+    "AZURE_CONTAINER_ENVIRONMENT_NAME": {
+      "type": "string",
+      "value": "[variables('containerEnvName')]"
+    },
+    "AZURE_LOAD_TESTING_NAME": {
+      "type": "string",
+      "value": "[if(parameters('deployLoadTesting'), variables('loadTestingName'), '')]"
+    },
+    "AZURE_LOG_ANALYTICS_NAME": {
+      "type": "string",
+      "value": "[variables('logAnalyticsName')]"
+    },
+    "AZURE_RESOURCE_GROUP_NAME": {
+      "type": "string",
+      "value": "[resourceGroup().name]"
+    }
+  }
+}

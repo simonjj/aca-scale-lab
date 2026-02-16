@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>{{ configuration.name | default('Performance Report') }}</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 2rem; color: #1e1e1e; }
+      header { border-bottom: 2px solid #0078d4; margin-bottom: 1.5rem; }
+      h1 { margin: 0 0 0.5rem 0; }
+      .metadata { color: #555; font-size: 0.9rem; margin-bottom: 1.5rem; }
+      .metrics, .recommendations { margin-bottom: 2rem; }
+      table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; }
+      th, td { border: 1px solid #ccc; padding: 0.5rem; text-align: left; }
+      th { background-color: #f2f2f2; }
+      ul { margin: 0.5rem 0 0 1.5rem; }
+      .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 0.25rem; background-color: #e5f1fb; color: #005a9e; font-size: 0.8rem; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Performance Report &mdash; {{ configuration.name }}</h1>
+      <div class="metadata">
+        <div>Execution ID: <span class="badge">{{ report.execution_id }}</span></div>
+        <div>Description: {{ configuration.description or 'n/a' }}</div>
+        <div>Generated: {{ report.summary.generated_at if report.summary.generated_at is defined else 'n/a' }}</div>
+      </div>
+    </header>
+
+    <section class="metrics">
+      <h2>Key Metrics</h2>
+      {% if report.summary.metrics_source is defined and report.summary.metrics_source == 'azure_load_testing' %}
+        <p><span class="badge" style="background-color:#dff6dd;color:#0b6a0b;">Live data from Azure Load Testing</span></p>
+      {% elif report.summary.metrics_source is defined and report.summary.metrics_source == 'synthetic' %}
+        <p><span class="badge" style="background-color:#fff4ce;color:#6b5900;">Synthetic estimates (ALT data unavailable)</span></p>
+      {% endif %}
+      <table>
+        <tbody>
+          {% for key, value in report.summary.items() %}
+            {% if key not in ('generated_at', 'metrics_source') %}
+            <tr>
+              <th>{{ key.replace('_', ' ') | title }}</th>
+              <td>{{ value }}</td>
+            </tr>
+            {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    {% if report.metrics %}
+    <section class="metrics">
+      <h2>Detailed Metrics</h2>
+      <table>
+        <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+        <tbody>
+          {% for key, value in report.metrics.items() %}
+            <tr>
+              <th>{{ key.replace('_', ' ') | title }}</th>
+              <td>{{ value }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    {% if report.metrics.estimated_hourly_cost is defined %}
+      {% include 'cost-analysis.html' %}
+    {% endif %}
+
+    <section class="recommendations">
+      <h2>Recommendations</h2>
+      <ul>
+        {% for item in report.recommendations %}
+          <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section>
+      <h2>Configuration Overview</h2>
+      <table>
+        <tbody>
+          <tr>
+            <th>Container Image</th>
+            <td>{{ configuration.application.container_image or 'n/a' }}</td>
+          </tr>
+          <tr>
+            <th>Port</th>
+            <td>{{ configuration.application.port }}</td>
+          </tr>
+          <tr>
+            <th>Scenario Count</th>
+            <td>{{ configuration.scenarios | length }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </body>
+</html>

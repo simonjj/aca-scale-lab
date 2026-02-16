@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ACA Scale Lab</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --border: #30363d;
+  --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+  --green: #3fb950; --red: #f85149; --yellow: #d29922;
+  --radius: 12px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+       background: var(--bg); color: var(--text); min-height: 100vh; }
+
+/* ── Layout ─────────────────────────────────────── */
+.app { max-width: 960px; margin: 0 auto; padding: 24px 20px; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
+header h1 { font-size: 1.6em; }
+header .tag { background: var(--accent); color: #000; font-size: .7em; padding: 2px 10px; border-radius: 20px; font-weight: 600; }
+
+/* ── Stepper ────────────────────────────────────── */
+.stepper { display: flex; gap: 4px; margin-bottom: 28px; }
+.step-dot { flex: 1; height: 4px; border-radius: 2px; background: var(--border); transition: background .3s; }
+.step-dot.active { background: var(--accent); }
+.step-dot.done { background: var(--green); }
+
+/* ── Steps ──────────────────────────────────────── */
+.step { display: none; }
+.step.visible { display: block; animation: fadeIn .25s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.step h2 { font-size: 1.25em; margin-bottom: 6px; }
+.step .subtitle { color: var(--muted); font-size: .85em; margin-bottom: 20px; }
+
+/* ── Cards / Options ────────────────────────────── */
+.option-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.option-card { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius);
+               padding: 16px; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.option-card:hover { border-color: var(--accent); }
+.option-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.option-card h4 { margin-bottom: 4px; font-size: .95em; }
+.option-card p { color: var(--muted); font-size: .75em; line-height: 1.4; }
+
+/* Multi-select grid */
+.wp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 20px; }
+.wp-card { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius);
+           padding: 12px; cursor: pointer; text-align: center; transition: all .2s; }
+.wp-card:hover { border-color: var(--accent); }
+.wp-card.selected { border-color: var(--green); background: rgba(63, 185, 80, .08); }
+.wp-card .wp-name { font-weight: 700; font-size: 1em; }
+.wp-card .wp-desc { font-size: .65em; color: var(--muted); margin-top: 4px; }
+
+/* ── Form ───────────────────────────────────────── */
+.advanced-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+                  padding: 20px; margin-top: 16px; display: none; }
+.advanced-panel.visible { display: block; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+label { font-size: .8em; color: var(--muted); display: block; margin-bottom: 4px; }
+input, select { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+                color: var(--text); padding: 8px 12px; font-size: .85em; }
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+/* ── Buttons ────────────────────────────────────── */
+.btn-row { display: flex; gap: 12px; margin-top: 24px; }
+button { padding: 10px 24px; border-radius: 8px; border: none; font-size: .9em; font-weight: 600; cursor: pointer; transition: all .2s; }
+.btn-primary { background: var(--accent); color: #000; }
+.btn-primary:hover { background: #79c0ff; }
+.btn-primary:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+.btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { border-color: var(--accent); }
+.btn-danger { background: var(--red); color: #fff; }
+.btn-success { background: var(--green); color: #000; }
+.btn-success:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+
+/* ── Pre-flight checks ──────────────────────────── */
+.check-list { list-style: none; margin: 16px 0; }
+.check-list li { padding: 10px 16px; background: var(--surface); border-radius: 8px; margin-bottom: 8px;
+                 display: flex; align-items: center; gap: 10px; font-size: .85em; }
+.check-icon { font-size: 1.2em; width: 24px; text-align: center; }
+.check-detail { color: var(--muted); margin-left: auto; font-size: .8em; }
+
+/* ── Summary cards ──────────────────────────────── */
+.summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0; }
+.summary-card { background: var(--surface); border-radius: var(--radius); padding: 16px; }
+.summary-card h4 { color: var(--accent); font-size: .8em; margin-bottom: 8px; }
+.summary-card .val { font-size: 1.3em; font-weight: 700; }
+.summary-card .desc { font-size: .75em; color: var(--muted); margin-top: 4px; }
+
+/* ── Live Status ────────────────────────────────── */
+.status-bar { background: var(--surface); border-radius: var(--radius); padding: 20px; margin: 20px 0; }
+.progress-track { width: 100%; height: 8px; background: var(--border); border-radius: 4px; margin: 12px 0; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width .5s ease; }
+.status-msg { color: var(--muted); font-size: .85em; }
+
+/* ── Report ─────────────────────────────────────── */
+.report-section { margin-top: 24px; }
+.chart-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 20px 0; }
+.chart-box { background: var(--surface); border-radius: var(--radius); padding: 16px; }
+.chart-box canvas { width: 100% !important; height: 300px !important; }
+.data-table { width: 100%; border-collapse: collapse; font-size: .8em; margin: 16px 0; }
+.data-table th, .data-table td { padding: 8px 12px; border: 1px solid var(--border); text-align: left; }
+.data-table th { background: var(--surface); color: var(--accent); }
+.data-table td { background: var(--bg); }
+.winner { color: var(--green); font-weight: bold; }
+.insight-box { background: var(--surface); border-left: 4px solid var(--accent); padding: 16px;
+               border-radius: 0 var(--radius) var(--radius) 0; margin: 16px 0; font-size: .85em; }
+
+/* ── Spinner ────────────────────────────────────── */
+.spinner { width: 20px; height: 20px; border: 3px solid var(--border); border-top-color: var(--accent);
+           border-radius: 50%; animation: spin .6s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Misc ───────────────────────────────────────── */
+.tag-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.tag-pill { background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+            padding: 4px 12px; font-size: .75em; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- Header -->
+<header>
+  <h1>🚀 ACA Scale Lab</h1>
+  <span class="tag">Azure Container Apps</span>
+</header>
+
+<!-- Stepper -->
+<div class="stepper" id="stepper">
+  <div class="step-dot active"></div>
+  <div class="step-dot"></div>
+  <div class="step-dot"></div>
+  <div class="step-dot"></div>
+  <div class="step-dot"></div>
+</div>
+
+<!-- ═══════════════ STEP 1: App Profile ═══════════════ -->
+<div class="step visible" id="step-1">
+  <h2>Simulation App Profile</h2>
+  <p class="subtitle">How should the target application behave under load?</p>
+
+  <div class="option-grid" id="app-profiles">
+    <div class="option-card selected" data-profile="baseline">
+      <h4>⚖️ Baseline</h4>
+      <p>15ms delay, 2ms CPU burn, 0.5% errors — realistic e-commerce</p>
+    </div>
+    <div class="option-card" data-profile="fast">
+      <h4>⚡ Fast</h4>
+      <p>Zero delay, zero CPU burn — tests pure infrastructure scaling</p>
+    </div>
+    <div class="option-card" data-profile="slow">
+      <h4>🐢 Slow</h4>
+      <p>200ms delay, 50ms CPU burn, 1% errors — simulates heavy processing</p>
+    </div>
+    <div class="option-card" data-profile="advanced">
+      <h4>🔧 Advanced</h4>
+      <p>Full control over all simulation parameters</p>
+    </div>
+  </div>
+
+  <div class="advanced-panel" id="advanced-app">
+    <div class="form-row">
+      <div><label>Response Delay (ms)</label><input type="number" id="adv-delay" value="15" min="0"></div>
+      <div><label>Delay Variance (ms)</label><input type="number" id="adv-variance" value="10" min="0"></div>
+    </div>
+    <div class="form-row">
+      <div><label>CPU Burn (ms)</label><input type="number" id="adv-cpu" value="2" min="0"></div>
+      <div><label>Error Rate (0–1)</label><input type="number" id="adv-error" value="0.005" min="0" max="1" step="0.001"></div>
+    </div>
+    <div class="form-row">
+      <div><label>Response Size (bytes)</label><input type="number" id="adv-size" value="512" min="1"></div>
+      <div><label>Workers</label><input type="number" id="adv-workers" value="4" min="1" max="16"></div>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn-primary" onclick="goStep(2)">Next →</button>
+  </div>
+</div>
+
+<!-- ═══════════════ STEP 2: Workload Profiles ═══════════════ -->
+<div class="step" id="step-2">
+  <h2>Workload Profiles</h2>
+  <p class="subtitle">Select one or more compute profiles to compare (VS-style test)</p>
+
+  <div class="wp-grid" id="wp-grid"></div>
+
+  <div class="btn-row">
+    <button class="btn-secondary" onclick="goStep(1)">← Back</button>
+    <button class="btn-primary" onclick="goStep(3)">Next →</button>
+  </div>
+</div>
+
+<!-- ═══════════════ STEP 3: Test Config ═══════════════ -->
+<div class="step" id="step-3">
+  <h2>Test Configuration</h2>
+  <p class="subtitle">Set load intensity, scaling behaviour, and infrastructure details</p>
+
+  <h4 style="margin-bottom:8px; font-size:.9em; color:var(--muted);">Load Intensity</h4>
+  <div class="option-grid" id="intensity-grid"></div>
+
+  <h4 style="margin-bottom:8px; font-size:.9em; color:var(--muted);">Scaling Strategy</h4>
+  <div class="option-grid" id="scaling-grid"></div>
+
+  <div style="margin-top:20px;">
+    <div class="form-row">
+      <div><label>Test Name</label><input type="text" id="test-name" value="scale-test" maxlength="50"></div>
+      <div><label>Azure Region</label>
+        <select id="location">
+          <option value="swedencentral" selected>Sweden Central</option>
+          <option value="eastus">East US</option>
+          <option value="westus2">West US 2</option>
+          <option value="westeurope">West Europe</option>
+          <option value="northeurope">North Europe</option>
+          <option value="eastasia">East Asia</option>
+          <option value="australiaeast">Australia East</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div><label>Resource Group</label><input type="text" id="rg" value="rg-scale-lab-ui"></div>
+      <div><label>Container Image</label><input type="text" id="image" value="simon.azurecr.io/simulation-app:latest"></div>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn-secondary" onclick="goStep(2)">← Back</button>
+    <button class="btn-primary" onclick="runPreflight()">Pre-Flight Check →</button>
+  </div>
+</div>
+
+<!-- ═══════════════ STEP 4: Pre-Flight & Launch ═══════════════ -->
+<div class="step" id="step-4">
+  <h2>Pre-Flight Check</h2>
+  <p class="subtitle">Verifying environment readiness before launch</p>
+
+  <ul class="check-list" id="check-list">
+    <li><div class="spinner"></div> Running checks…</li>
+  </ul>
+
+  <div class="summary-grid" id="plan-summary"></div>
+
+  <div class="btn-row">
+    <button class="btn-secondary" onclick="goStep(3)">← Back</button>
+    <button class="btn-success" id="btn-launch" disabled onclick="launchRun()">🚀 Launch Scale Test</button>
+  </div>
+</div>
+
+<!-- ═══════════════ STEP 5: Live Status & Report ═══════════════ -->
+<div class="step" id="step-5">
+  <h2>Test Execution</h2>
+  <p class="subtitle" id="run-subtitle">Provisioning and testing in progress…</p>
+
+  <div class="status-bar" id="status-bar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <div class="spinner" id="run-spinner"></div>
+      <strong id="run-status-text">Initialising…</strong>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+    <div class="status-msg" id="run-message">Waiting for first update…</div>
+    <div id="deployment-urls" class="hidden" style="margin-top:12px; padding:12px; background:rgba(255,255,255,.03); border-radius:8px; border:1px solid var(--border);">
+      <div style="font-size:.8em; color:var(--muted); margin-bottom:6px;">🔗 Deployment Links</div>
+      <div id="deployment-urls-list"></div>
+    </div>
+  </div>
+
+  <div id="report-container" class="hidden">
+    <h2 style="margin-top:32px;">📊 Results</h2>
+
+    <div class="chart-row">
+      <div class="chart-box"><canvas id="chart-latency"></canvas></div>
+      <div class="chart-box"><canvas id="chart-throughput"></canvas></div>
+    </div>
+
+    <div id="percentile-table-container"></div>
+    <div id="recommendations-container"></div>
+  </div>
+</div>
+
+</div><!-- /app -->
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+const state = {
+  step: 1,
+  appProfile: 'baseline',
+  selectedWPs: ['Consumption'],
+  intensity: 'moderate',
+  scaling: 'default',
+  runId: null,
+  pollTimer: null,
+  profiles: null,  // loaded from API
+};
+
+// ── Profile Data (loaded from API) ───────────────────────────────────────────
+const WP_META = {
+  Consumption: { emoji: '☁️', tier: 'Shared' },
+  D4:  { emoji: '🖥️', tier: 'General 4c' },  D8:  { emoji: '🖥️', tier: 'General 8c' },
+  D16: { emoji: '🖥️', tier: 'General 16c' }, D32: { emoji: '🖥️', tier: 'General 32c' },
+  E4:  { emoji: '🧠', tier: 'Memory 4c' },   E8:  { emoji: '🧠', tier: 'Memory 8c' },
+  E16: { emoji: '🧠', tier: 'Memory 16c' },  E32: { emoji: '🧠', tier: 'Memory 32c' },
+};
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  const res = await fetch('/api/profiles');
+  state.profiles = await res.json();
+  renderWPGrid();
+  renderIntensityGrid();
+  renderScalingGrid();
+  bindAppCards();
+});
+
+// ── Navigation ───────────────────────────────────────────────────────────────
+function goStep(n) {
+  state.step = n;
+  document.querySelectorAll('.step').forEach((el, i) => {
+    el.classList.toggle('visible', i === n - 1);
+  });
+  document.querySelectorAll('.step-dot').forEach((el, i) => {
+    el.className = 'step-dot' + (i < n - 1 ? ' done' : i === n - 1 ? ' active' : '');
+  });
+}
+
+// ── Step 1: App Profiles ─────────────────────────────────────────────────────
+function bindAppCards() {
+  document.querySelectorAll('#app-profiles .option-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('#app-profiles .option-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      state.appProfile = card.dataset.profile;
+      document.getElementById('advanced-app').classList.toggle('visible', state.appProfile === 'advanced');
+    });
+  });
+}
+
+// ── Step 2: Workload Profile Grid ────────────────────────────────────────────
+function renderWPGrid() {
+  const grid = document.getElementById('wp-grid');
+  const wps = state.profiles.workload_profiles;
+  grid.innerHTML = '';
+  for (const [name, spec] of Object.entries(wps)) {
+    const meta = WP_META[name] || { emoji: '📦', tier: name };
+    const card = document.createElement('div');
+    card.className = 'wp-card' + (state.selectedWPs.includes(name) ? ' selected' : '');
+    card.dataset.wp = name;
+    card.innerHTML = `<div class="wp-name">${meta.emoji} ${name}</div><div class="wp-desc">${spec.description}</div>`;
+    card.addEventListener('click', () => toggleWP(name, card));
+    grid.appendChild(card);
+  }
+}
+
+function toggleWP(name, card) {
+  const idx = state.selectedWPs.indexOf(name);
+  if (idx >= 0) {
+    if (state.selectedWPs.length === 1) return; // keep at least one
+    state.selectedWPs.splice(idx, 1);
+    card.classList.remove('selected');
+  } else {
+    state.selectedWPs.push(name);
+    card.classList.add('selected');
+  }
+}
+
+// ── Step 3: Intensity & Scaling ──────────────────────────────────────────────
+function renderIntensityGrid() {
+  const grid = document.getElementById('intensity-grid');
+  const presets = state.profiles.intensity_presets;
+  const emojis = { smoke: '💨', moderate: '📈', stress: '🔥', extreme: '💥' };
+  grid.innerHTML = '';
+  for (const [key, cfg] of Object.entries(presets)) {
+    const card = document.createElement('div');
+    card.className = 'option-card' + (key === state.intensity ? ' selected' : '');
+    card.dataset.value = key;
+    card.innerHTML = `<h4>${emojis[key] || '📊'} ${cfg.label}</h4><p>${cfg.description}</p>`;
+    card.addEventListener('click', () => {
+      grid.querySelectorAll('.option-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      state.intensity = key;
+    });
+    grid.appendChild(card);
+  }
+}
+
+function renderScalingGrid() {
+  const grid = document.getElementById('scaling-grid');
+  const presets = state.profiles.scaling_presets;
+  const emojis = { default: '⚖️', aggressive: '⚡', conservative: '🛡️' };
+  grid.innerHTML = '';
+  for (const [key, cfg] of Object.entries(presets)) {
+    const card = document.createElement('div');
+    card.className = 'option-card' + (key === state.scaling ? ' selected' : '');
+    card.dataset.value = key;
+    card.innerHTML = `<h4>${emojis[key] || '📊'} ${cfg.label}</h4>
+      <p>Min ${cfg.min_replicas} → Max ${cfg.max_replicas} replicas, cR=${cfg.concurrent_requests}</p>`;
+    card.addEventListener('click', () => {
+      grid.querySelectorAll('.option-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      state.scaling = key;
+    });
+    grid.appendChild(card);
+  }
+}
+
+// ── Build Plan Payload ───────────────────────────────────────────────────────
+function buildPlan() {
+  const plan = {
+    name: document.getElementById('test-name').value || 'scale-test',
+    app_profile: { preset: state.appProfile },
+    workload_profiles: state.selectedWPs,
+    intensity: state.intensity,
+    scaling: state.scaling,
+    resource_group: document.getElementById('rg').value,
+    location: document.getElementById('location').value,
+    container_image: document.getElementById('image').value,
+  };
+  if (state.appProfile === 'advanced') {
+    plan.app_profile.RESPONSE_DELAY_MS = document.getElementById('adv-delay').value;
+    plan.app_profile.DELAY_VARIANCE_MS = document.getElementById('adv-variance').value;
+    plan.app_profile.CPU_BURN_MS = document.getElementById('adv-cpu').value;
+    plan.app_profile.ERROR_RATE = document.getElementById('adv-error').value;
+    plan.app_profile.RESPONSE_SIZE_BYTES = document.getElementById('adv-size').value;
+    plan.app_profile.WORKERS = document.getElementById('adv-workers').value;
+  }
+  return plan;
+}
+
+// ── Step 4: Pre-flight ───────────────────────────────────────────────────────
+async function runPreflight() {
+  goStep(4);
+  const list = document.getElementById('check-list');
+  list.innerHTML = '<li><div class="spinner"></div> Running pre-flight checks…</li>';
+  document.getElementById('btn-launch').disabled = true;
+
+  const plan = buildPlan();
+
+  // Show summary while checks run
+  const intensity = state.profiles.intensity_presets[state.intensity];
+  const scaling = state.profiles.scaling_presets[state.scaling];
+  document.getElementById('plan-summary').innerHTML = `
+    <div class="summary-card">
+      <h4>Profiles</h4>
+      <div class="val">${state.selectedWPs.join(' vs ')}</div>
+      <div class="desc">${state.selectedWPs.length > 1 ? 'Comparison test' : 'Single profile test'}</div>
+    </div>
+    <div class="summary-card">
+      <h4>Load Intensity</h4>
+      <div class="val">${intensity.label}</div>
+      <div class="desc">${intensity.duration_minutes} min · ${intensity.virtual_users.toLocaleString()} VUs</div>
+    </div>
+    <div class="summary-card">
+      <h4>Scaling</h4>
+      <div class="val">${scaling.label}</div>
+      <div class="desc">${scaling.min_replicas}→${scaling.max_replicas} replicas · cR=${scaling.concurrent_requests}</div>
+    </div>
+    <div class="summary-card">
+      <h4>Region</h4>
+      <div class="val">${plan.location}</div>
+      <div class="desc">RG: ${plan.resource_group}</div>
+    </div>
+  `;
+
+  try {
+    const res = await fetch('/api/preflight', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    const data = await res.json();
+    renderChecks(data);
+  } catch (err) {
+    list.innerHTML = `<li><span class="check-icon">❌</span> Pre-flight failed: ${err.message}</li>`;
+  }
+}
+
+function renderChecks(data) {
+  const list = document.getElementById('check-list');
+  list.innerHTML = '';
+  for (const check of data.checks) {
+    const icon = check.ok ? '✅' : '❌';
+    list.innerHTML += `<li>
+      <span class="check-icon">${icon}</span>
+      <strong>${check.name}</strong>
+      <span class="check-detail">${check.detail}</span>
+    </li>`;
+  }
+  document.getElementById('btn-launch').disabled = !data.ok;
+}
+
+// ── Step 5: Launch & Poll ────────────────────────────────────────────────────
+async function launchRun() {
+  goStep(5);
+  document.getElementById('report-container').classList.add('hidden');
+  const plan = buildPlan();
+
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    const data = await res.json();
+    state.runId = data.run_id;
+    pollStatus();
+  } catch (err) {
+    document.getElementById('run-message').textContent = 'Failed to start: ' + err.message;
+  }
+}
+
+function pollStatus() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = setInterval(async () => {
+    if (!state.runId) return;
+    try {
+      const res = await fetch(`/api/run/${state.runId}`);
+      const data = await res.json();
+      updateStatusUI(data);
+      if (data.status === 'done' || data.status === 'failed') {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+        if (data.status === 'done' && data.results) {
+          renderReport(data.results);
+        }
+      }
+    } catch (err) { /* retry next tick */ }
+  }, 2000);
+}
+
+function updateStatusUI(data) {
+  const pct = data.profiles_total ? Math.round((data.profiles_done / data.profiles_total) * 100) : 0;
+  document.getElementById('progress-fill').style.width = (data.status === 'done' ? 100 : pct) + '%';
+  document.getElementById('run-status-text').textContent =
+    data.status === 'done' ? '✅ Complete' :
+    data.status === 'failed' ? '❌ Failed' :
+    `${data.status} — ${data.current_profile || '…'}`;
+  document.getElementById('run-message').textContent = data.message;
+  if (data.status === 'done' || data.status === 'failed') {
+    document.getElementById('run-spinner').style.display = 'none';
+  }
+
+  // Render deployment URLs
+  const urls = data.deployment_urls || {};
+  const urlList = document.getElementById('deployment-urls-list');
+  const urlBox = document.getElementById('deployment-urls');
+  if (Object.keys(urls).length > 0) {
+    urlBox.classList.remove('hidden');
+    urlList.innerHTML = Object.entries(urls).map(([profile, info]) => {
+      const appLink = info.app_url && info.app_url !== 'pending…'
+        ? `<a href="${info.app_url}" target="_blank" style="color:var(--green);">${info.app_name}</a>`
+        : `<span style="color:var(--muted);">${info.app_name} (deploying…)</span>`;
+      const altRunLink = info.alt_run_url
+        ? `<a href="${info.alt_run_url}" target="_blank" style="color:var(--yellow);">📊 Live Test Run ↗</a>`
+        : '';
+      return `<div style="margin-bottom:8px; font-size:.85em;">
+        <strong style="color:var(--text);">${profile}</strong>&nbsp;&nbsp;
+        ${appLink}&nbsp;&nbsp;
+        <a href="${info.portal_rg_url}" target="_blank" style="color:var(--accent);">Resource Group ↗</a>&nbsp;&nbsp;
+        <a href="${info.portal_alt_url}" target="_blank" style="color:var(--accent);">Load Testing ↗</a>
+        ${altRunLink ? '&nbsp;&nbsp;' + altRunLink : ''}
+      </div>`;
+    }).join('');
+  }
+}
+
+// ── Report Rendering ─────────────────────────────────────────────────────────
+const CHART_COLORS = ['#3fb950', '#56d364', '#1f6feb', '#58a6ff', '#d29922', '#f0883e', '#f85149', '#bc8cff', '#79c0ff'];
+
+function renderReport(results) {
+  document.getElementById('report-container').classList.remove('hidden');
+  document.getElementById('run-subtitle').textContent = 'Test complete — results below';
+
+  const profiles = results.map(r => r.profile);
+  const summaries = results.map(r => r.report?.report?.summary || {});
+  const metrics = results.map(r => r.report?.report?.metrics || {});
+  const recommendations = results.flatMap(r => r.report?.report?.recommendations || []);
+
+  // Latency chart
+  const latencyLabels = ['P90', 'P95', 'P99', 'Mean'];
+  const latencyDatasets = profiles.map((p, i) => ({
+    label: p,
+    data: [
+      parseFloat(summaries[i].p90_latency_ms || metrics[i].p90_latency_ms || 0),
+      parseFloat(summaries[i].p95_latency_ms || metrics[i].p95_latency_ms || 0),
+      parseFloat(summaries[i].p99_latency_ms || metrics[i].p99_latency_ms || 0),
+      parseFloat(summaries[i].avg_latency_ms || metrics[i].mean_latency_ms || 0),
+    ],
+    backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
+  }));
+
+  new Chart(document.getElementById('chart-latency'), {
+    type: 'bar',
+    data: { labels: latencyLabels, datasets: latencyDatasets },
+    options: chartOpts('Latency (ms)', 'ms'),
+  });
+
+  // Throughput chart
+  const tpLabels = ['Throughput (RPS)', 'Total Requests (k)'];
+  const tpDatasets = profiles.map((p, i) => ({
+    label: p,
+    data: [
+      parseFloat(summaries[i].throughput_rps || metrics[i].throughput_rps || 0),
+      (parseFloat(metrics[i].requests_total || 0) / 1000).toFixed(1),
+    ],
+    backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
+  }));
+
+  new Chart(document.getElementById('chart-throughput'), {
+    type: 'bar',
+    data: { labels: tpLabels, datasets: tpDatasets },
+    options: chartOpts('Throughput', 'value'),
+  });
+
+  // Percentile table
+  const tableContainer = document.getElementById('percentile-table-container');
+  if (profiles.length > 0) {
+    const metricKeys = ['p90_latency_ms', 'p95_latency_ms', 'p99_latency_ms', 'avg_latency_ms', 'throughput_rps', 'error_rate_pct'];
+    const metricLabels = ['P90 (ms)', 'P95 (ms)', 'P99 (ms)', 'Mean (ms)', 'RPS', 'Error %'];
+    let html = '<table class="data-table"><tr><th>Metric</th>';
+    profiles.forEach(p => html += `<th>${p}</th>`);
+    html += '</tr>';
+    metricKeys.forEach((key, ki) => {
+      const vals = summaries.map((s, i) => parseFloat(s[key] || metrics[i][key] || 0));
+      const best = key.includes('throughput') ? Math.max(...vals) : Math.min(...vals);
+      html += `<tr><td><strong>${metricLabels[ki]}</strong></td>`;
+      vals.forEach(v => {
+        const cls = vals.length > 1 && v === best ? ' class="winner"' : '';
+        html += `<td${cls}>${v.toLocaleString(undefined, {maximumFractionDigits: 2})}</td>`;
+      });
+      html += '</tr>';
+    });
+    html += '</table>';
+    tableContainer.innerHTML = html;
+  }
+
+  // Recommendations
+  const recContainer = document.getElementById('recommendations-container');
+  if (recommendations.length > 0) {
+    recContainer.innerHTML = '<div class="insight-box"><strong>💡 Recommendations</strong><ul style="margin-top:8px;padding-left:20px;">' +
+      recommendations.map(r => `<li style="margin-bottom:4px;">${r}</li>`).join('') + '</ul></div>';
+  }
+}
+
+function chartOpts(title, yLabel) {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      title: { display: true, text: title, color: '#c9d1d9', font: { size: 14 } },
+      legend: { labels: { color: '#8b949e', font: { size: 10 } } },
+    },
+    scales: {
+      x: { ticks: { color: '#8b949e' }, grid: { color: '#21262d' } },
+      y: { title: { display: true, text: yLabel, color: '#8b949e' }, ticks: { color: '#8b949e' }, grid: { color: '#21262d' } },
+    },
+  };
+}
+</script>
+</body>
+</html>

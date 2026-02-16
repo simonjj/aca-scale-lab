@@ -1,0 +1,526 @@
+openapi: 3.0.3
+info:
+  title: ACA Performance Harness CLI API
+  description: Internal API contracts for CLI commands and orchestration
+  version: 1.0.0
+  
+paths:
+  # CLI Command Interfaces (represented as REST for contract definition)
+  
+  /cli/init:
+    post:
+      summary: Initialize new test configuration
+      description: Creates a new test configuration with default values
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 3
+                  maxLength: 50
+                  pattern: '^[a-zA-Z0-9-]+$'
+                app_type:
+                  type: string
+                  enum: [container_image, external_url]
+                container_image:
+                  type: string
+                  format: uri
+                external_url:
+                  type: string
+                  format: uri
+                resource_group:
+                  type: string
+                location:
+                  type: string
+              required: [name, app_type]
+      responses:
+        '200':
+          description: Configuration created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestConfiguration'
+        '400':
+          description: Invalid input parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /cli/deploy:
+    post:
+      summary: Deploy application to Azure Container Apps
+      description: Provisions Azure resources and deploys the application
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                test_config_id:
+                  type: string
+                  format: uuid
+                dry_run:
+                  type: boolean
+                  default: false
+              required: [test_config_id]
+      responses:
+        '200':
+          description: Deployment initiated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestExecution'
+        '404':
+          description: Test configuration not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /cli/test:
+    post:
+      summary: Execute load test
+      description: Runs Azure Load Testing against the deployed application
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                test_config_id:
+                  type: string
+                  format: uuid
+                scenario:
+                  type: string
+                  enum: [baseline, spike, sustained, stress, custom]
+                override_params:
+                  type: object
+                  additionalProperties: true
+              required: [test_config_id]
+      responses:
+        '200':
+          description: Load test initiated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestExecution'
+
+  /cli/analyze:
+    post:
+      summary: Analyze test results and generate report
+      description: Processes metrics and generates performance report with recommendations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                execution_id:
+                  type: string
+                  format: uuid
+                include_comparison:
+                  type: boolean
+                  default: false
+                export_format:
+                  type: array
+                  items:
+                    type: string
+                    enum: [html, json, csv]
+              required: [execution_id]
+      responses:
+        '200':
+          description: Analysis completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestReport'
+
+  /cli/cleanup:
+    post:
+      summary: Clean up Azure resources
+      description: Removes all Azure resources created for the test
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                execution_id:
+                  type: string
+                  format: uuid
+                force:
+                  type: boolean
+                  default: false
+              required: [execution_id]
+      responses:
+        '200':
+          description: Cleanup completed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [completed, partial, failed]
+                  deleted_resources:
+                    type: array
+                    items:
+                      type: string
+                  failed_deletions:
+                    type: array
+                    items:
+                      type: string
+
+components:
+  schemas:
+    TestConfiguration:
+      type: object
+      properties:
+        test_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [draft, running, completed, failed, cleanup]
+        app_config:
+          $ref: '#/components/schemas/ApplicationConfiguration'
+        deployment_config:
+          $ref: '#/components/schemas/DeploymentConfiguration'
+        load_test_config:
+          $ref: '#/components/schemas/LoadTestConfiguration'
+      required: [test_id, name, status, app_config, load_test_config]
+
+    ApplicationConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        app_type:
+          type: string
+          enum: [container_image, external_url]
+        container_image:
+          type: string
+          format: uri
+        external_url:
+          type: string
+          format: uri
+        health_endpoint:
+          type: string
+          default: "/health"
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          default: 80
+        environment_variables:
+          type: object
+          additionalProperties:
+            type: string
+        secrets:
+          type: array
+          items:
+            type: string
+      required: [config_id, app_type]
+
+    DeploymentConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        compute_type:
+          type: string
+          enum: [consumption, dedicated]
+        dedicated_type:
+          type: string
+        resource_group:
+          type: string
+        location:
+          type: string
+        container_env_name:
+          type: string
+        scaling_config:
+          $ref: '#/components/schemas/ScalingConfiguration'
+      required: [config_id, compute_type, resource_group, location]
+
+    ScalingConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        min_replicas:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          default: 1
+        max_replicas:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 10
+        scale_rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScaleRule'
+        cpu_limit:
+          type: string
+          pattern: '^[0-9]+(\\.[0-9]+)?$'
+        memory_limit:
+          type: string
+          pattern: '^[0-9]+(\\.[0-9]+)?Gi$'
+      required: [config_id, min_replicas, max_replicas]
+
+    ScaleRule:
+      type: object
+      properties:
+        name:
+          type: string
+        rule_type:
+          type: string
+          enum: [http, cpu, memory, custom]
+        metadata:
+          type: object
+          additionalProperties: true
+      required: [name, rule_type, metadata]
+
+    LoadTestConfiguration:
+      type: object
+      properties:
+        config_id:
+          type: string
+          format: uuid
+        test_type:
+          type: string
+          enum: [baseline, spike, sustained, stress, custom]
+        duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 120
+        virtual_users:
+          type: integer
+          minimum: 1
+          maximum: 45000
+        ramp_up_time:
+          type: integer
+          minimum: 0
+        target_endpoint:
+          type: string
+          format: uri
+        test_script:
+          type: string
+        parameters:
+          type: object
+          additionalProperties: true
+        success_criteria:
+          type: array
+          items:
+            $ref: '#/components/schemas/SuccessCriteria'
+      required: [config_id, test_type, duration_minutes, virtual_users]
+
+    SuccessCriteria:
+      type: object
+      properties:
+        metric:
+          type: string
+          enum: [response_time, error_rate, throughput]
+        operator:
+          type: string
+          enum: [less_than, greater_than, equals]
+        threshold:
+          type: number
+        percentile:
+          type: integer
+          minimum: 1
+          maximum: 99
+      required: [metric, operator, threshold]
+
+    TestExecution:
+      type: object
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        test_config_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [deploying, testing, analyzing, completed, failed]
+        deployment_status:
+          type: string
+          enum: [pending, running, succeeded, failed]
+        load_test_status:
+          type: string
+          enum: [pending, running, succeeded, failed, stopped]
+        error_details:
+          type: string
+        resource_ids:
+          type: array
+          items:
+            type: string
+        cleanup_status:
+          type: string
+          enum: [pending, running, completed, failed]
+      required: [execution_id, test_config_id, status]
+
+    TestReport:
+      type: object
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        test_execution_id:
+          type: string
+          format: uuid
+        generated_at:
+          type: string
+          format: date-time
+        summary:
+          $ref: '#/components/schemas/ReportSummary'
+        metrics_analysis:
+          $ref: '#/components/schemas/MetricsAnalysis'
+        recommendations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recommendation'
+        cost_analysis:
+          $ref: '#/components/schemas/CostAnalysis'
+        export_formats:
+          type: array
+          items:
+            type: string
+            enum: [html, json, csv]
+      required: [report_id, test_execution_id, generated_at]
+
+    ReportSummary:
+      type: object
+      properties:
+        test_duration:
+          type: string
+        total_requests:
+          type: integer
+        average_response_time:
+          type: number
+        error_rate:
+          type: number
+        peak_throughput:
+          type: number
+        cost_estimate:
+          type: number
+        success_criteria_met:
+          type: boolean
+
+    MetricsAnalysis:
+      type: object
+      properties:
+        response_times:
+          $ref: '#/components/schemas/MetricSummary'
+        throughput:
+          $ref: '#/components/schemas/MetricSummary'
+        error_rates:
+          $ref: '#/components/schemas/MetricSummary'
+        resource_utilization:
+          $ref: '#/components/schemas/ResourceUtilization'
+
+    MetricSummary:
+      type: object
+      properties:
+        min:
+          type: number
+        max:
+          type: number
+        avg:
+          type: number
+        p50:
+          type: number
+        p95:
+          type: number
+        p99:
+          type: number
+
+    ResourceUtilization:
+      type: object
+      properties:
+        cpu_usage:
+          $ref: '#/components/schemas/MetricSummary'
+        memory_usage:
+          $ref: '#/components/schemas/MetricSummary'
+        network_io:
+          $ref: '#/components/schemas/MetricSummary'
+
+    Recommendation:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [scaling, compute, application, infrastructure]
+        priority:
+          type: string
+          enum: [high, medium, low]
+        title:
+          type: string
+        description:
+          type: string
+        impact:
+          type: string
+          enum: [cost_reduction, performance_improvement, reliability]
+        implementation:
+          type: string
+      required: [type, priority, title, description]
+
+    CostAnalysis:
+      type: object
+      properties:
+        total_cost:
+          type: number
+        cost_breakdown:
+          type: object
+          properties:
+            container_apps:
+              type: number
+            load_testing:
+              type: number
+            storage:
+              type: number
+            monitoring:
+              type: number
+        monthly_estimate:
+          type: number
+        cost_per_request:
+          type: number
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: string
+      required: [code, message]

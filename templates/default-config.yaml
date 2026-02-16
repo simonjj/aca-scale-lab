@@ -1,0 +1,63 @@
+version: v1.0
+metadata:
+  name: sample-test
+  description: Baseline performance test configuration
+
+application:
+  type: container_image
+  container_image: mcr.microsoft.com/azuredocs/containerapps-helloworld:latest
+  health_endpoint: /health
+  port: 80
+  environment: {}
+  secrets: []
+
+deployment:
+  azure:
+    resource_group: rg-aca-perf-sample
+    location: eastus
+  container_apps:
+    environment_name: aca-perf-env
+    compute_type: consumption
+    scaling:
+      min_replicas: 1
+      max_replicas: 5
+      rules:
+        - name: http-default
+          type: http
+          metadata:
+            concurrentRequests: "10"
+    resources:
+      cpu: "0.5"
+      memory: 1Gi
+
+load_testing:
+  scenarios:
+    - name: baseline
+      type: baseline
+      duration_minutes: 5
+      virtual_users: 50
+      ramp_up_time: 30
+      test_script: baseline
+      parameters: {}
+      success_criteria:
+        - metric: response_time
+          operator: less_than
+          threshold: 500
+          percentile: 95
+        - metric: error_rate
+          operator: less_than
+          threshold: 1.0
+  azure_load_testing:
+    resource_name: alt-perf-sample
+    location: eastus
+
+monitoring:
+  application_insights:
+    enabled: true
+  log_analytics:
+    retention_days: 90
+
+cleanup:
+  auto_cleanup: true
+  retention_hours: 2
+  preserve_reports: true

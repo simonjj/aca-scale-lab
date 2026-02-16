@@ -1,0 +1,5 @@
+results/
+*.jtl
+.env
+.env.example
+README.md

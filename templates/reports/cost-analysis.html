@@ -1,0 +1,21 @@
+<section class="metrics">
+  <h2>Cost Analysis</h2>
+  <table>
+    <tbody>
+      <tr>
+        <th>Estimated Hourly Cost</th>
+        <td>${{ '%.4f' | format(report.metrics.estimated_hourly_cost) }}</td>
+      </tr>
+      <tr>
+        <th>Estimated Run Cost</th>
+        <td>${{ '%.4f' | format(report.metrics.estimated_run_cost) }}</td>
+      </tr>
+      {% if report.summary.cost_notes is defined %}
+        <tr>
+          <th>Notes</th>
+          <td>{{ report.summary.cost_notes }}</td>
+        </tr>
+      {% endif %}
+    </tbody>
+  </table>
+</section>

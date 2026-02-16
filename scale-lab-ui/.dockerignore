@@ -1,0 +1,11 @@
+__pycache__
+*.pyc
+.venv
+.git
+.ruff_cache
+*.egg-info
+.env
+.env.*
+*.key
+*.pem
+*.pfx

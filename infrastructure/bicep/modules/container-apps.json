@@ -1,0 +1,227 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.37.4.10188",
+      "templateHash": "2423661911814588733"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "metadata": {
+        "description": "Azure region for the resources."
+      }
+    },
+    "environmentName": {
+      "type": "string",
+      "metadata": {
+        "description": "Managed environment name for Container Apps."
+      }
+    },
+    "containerAppName": {
+      "type": "string",
+      "metadata": {
+        "description": "Container App name."
+      }
+    },
+    "containerImage": {
+      "type": "string",
+      "metadata": {
+        "description": "Container image to deploy."
+      }
+    },
+    "targetPort": {
+      "type": "int",
+      "defaultValue": 80,
+      "metadata": {
+        "description": "Target port for ingress."
+      }
+    },
+    "containerEnvs": {
+      "type": "object",
+      "defaultValue": {},
+      "metadata": {
+        "description": "Environment variables to inject."
+      }
+    },
+    "containerSecrets": {
+      "type": "secureObject",
+      "defaultValue": {},
+      "metadata": {
+        "description": "Secrets to add to the container app."
+      }
+    },
+    "minReplicas": {
+      "type": "int",
+      "defaultValue": 1,
+      "metadata": {
+        "description": "Minimum replicas for the container app."
+      }
+    },
+    "maxReplicas": {
+      "type": "int",
+      "defaultValue": 5,
+      "metadata": {
+        "description": "Maximum replicas for the container app."
+      }
+    },
+    "scaleRules": {
+      "type": "array",
+      "defaultValue": [],
+      "metadata": {
+        "description": "Scaling rules for the container app."
+      }
+    },
+    "workloadProfile": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Workload profile name when using dedicated compute."
+      }
+    },
+    "containerCpu": {
+      "type": "string",
+      "defaultValue": "0.5",
+      "metadata": {
+        "description": "CPU allocation per replica."
+      }
+    },
+    "containerMemory": {
+      "type": "string",
+      "defaultValue": "1Gi",
+      "metadata": {
+        "description": "Memory allocation per replica."
+      }
+    }
+  },
+  "variables": {
+    "copy": [
+      {
+        "name": "processedSecrets",
+        "count": "[length(items(parameters('containerSecrets')))]",
+        "input": {
+          "name": "[string(items(parameters('containerSecrets'))[copyIndex('processedSecrets')].key)]",
+          "value": "[string(items(parameters('containerSecrets'))[copyIndex('processedSecrets')].value)]"
+        }
+      },
+      {
+        "name": "processedEnvs",
+        "count": "[length(items(parameters('containerEnvs')))]",
+        "input": {
+          "name": "[string(items(parameters('containerEnvs'))[copyIndex('processedEnvs')].key)]",
+          "value": "[string(items(parameters('containerEnvs'))[copyIndex('processedEnvs')].value)]"
+        }
+      },
+      {
+        "name": "processedScaleRules",
+        "count": "[length(parameters('scaleRules'))]",
+        "input": "[if(equals(parameters('scaleRules')[copyIndex('processedScaleRules')].type, 'http'), createObject('name', string(parameters('scaleRules')[copyIndex('processedScaleRules')].name), 'http', createObject('metadata', parameters('scaleRules')[copyIndex('processedScaleRules')].metadata)), createObject('name', string(parameters('scaleRules')[copyIndex('processedScaleRules')].name), 'custom', createObject('type', if(contains(parameters('scaleRules')[copyIndex('processedScaleRules')], 'type'), string(parameters('scaleRules')[copyIndex('processedScaleRules')].type), 'custom'), 'metadata', parameters('scaleRules')[copyIndex('processedScaleRules')].metadata)))]"
+      }
+    ],
+    "logAnalyticsName": "[format('{0}-logs', parameters('environmentName'))]",
+    "scaleSettingsBase": {
+      "minReplicas": "[parameters('minReplicas')]",
+      "maxReplicas": "[parameters('maxReplicas')]",
+      "rules": "[variables('processedScaleRules')]"
+    },
+    "scaleSettings": "[if(equals(parameters('workloadProfile'), ''), variables('scaleSettingsBase'), union(variables('scaleSettingsBase'), createObject('workloadProfileName', parameters('workloadProfile'))))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2022-10-01",
+      "name": "[variables('logAnalyticsName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": 30,
+        "features": {
+          "searchVersion": 2
+        }
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2023-05-01",
+      "name": "[parameters('environmentName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "appLogsConfiguration": {
+          "destination": "log-analytics",
+          "logAnalyticsConfiguration": {
+            "customerId": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName')), '2022-10-01').customerId]",
+            "sharedKey": "[listKeys(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName')), '2022-10-01').primarySharedKey]"
+          }
+        },
+        "workloadProfiles": "[if(equals(parameters('workloadProfile'), ''), createArray(), createArray(createObject('name', parameters('workloadProfile'), 'workloadProfileType', parameters('workloadProfile'), 'minimumCount', parameters('minReplicas'), 'maximumCount', parameters('maxReplicas'))))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2023-05-01",
+      "name": "[parameters('containerAppName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[resourceId('Microsoft.App/managedEnvironments', parameters('environmentName'))]",
+        "configuration": {
+          "copy": [
+            {
+              "name": "secrets",
+              "count": "[length(variables('processedSecrets'))]",
+              "input": {
+                "name": "[variables('processedSecrets')[copyIndex('secrets')].name]",
+                "value": "[variables('processedSecrets')[copyIndex('secrets')].value]"
+              }
+            }
+          ],
+          "ingress": {
+            "external": true,
+            "targetPort": "[parameters('targetPort')]"
+          },
+          "registries": [],
+          "activeRevisionsMode": "single"
+        },
+        "template": {
+          "containers": [
+            {
+              "copy": [
+                {
+                  "name": "env",
+                  "count": "[length(variables('processedEnvs'))]",
+                  "input": {
+                    "name": "[variables('processedEnvs')[copyIndex('env')].name]",
+                    "value": "[variables('processedEnvs')[copyIndex('env')].value]"
+                  }
+                }
+              ],
+              "name": "[parameters('containerAppName')]",
+              "image": "[parameters('containerImage')]",
+              "resources": {
+                "cpu": "[json(parameters('containerCpu'))]",
+                "memory": "[string(parameters('containerMemory'))]"
+              }
+            }
+          ],
+          "scale": "[variables('scaleSettings')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', parameters('environmentName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "appUrl": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.App/containerApps', parameters('containerAppName')), '2023-05-01').configuration.ingress.fqdn]"
+    }
+  }
+}

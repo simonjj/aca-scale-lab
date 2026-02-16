@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.2">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="eCommerce Ramp Test" enabled="true">
+      <stringProp name="TestPlan.comments">Simulates eCommerce traffic with ramp-up, sustained peak, and ramp-down phases using Constant Throughput Timer.</stringProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+        <collectionProp name="Arguments.arguments"/>
+      </elementProp>
+      <stringProp name="TestPlan.user_define_classpath"/>
+    </TestPlan>
+    <hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="eCommerce Users" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">-1</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">${__groovy(System.getenv('threads') ?: '3000')}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${__groovy(System.getenv('ramp_up') ?: '900')}</stringProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.duration">${__groovy(System.getenv('duration') ?: '2400')}</stringProp>
+        <stringProp name="ThreadGroup.delay">0</stringProp>
+      </ThreadGroup>
+      <hashTree>
+        <!-- Groovy pre-processor: compute per-thread target throughput based on elapsed time -->
+        <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Throughput Calculator" enabled="true">
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename"/>
+          <stringProp name="parameters"/>
+          <stringProp name="scriptLanguage">groovy</stringProp>
+          <stringProp name="script">
+// Initialise test start time (once, thread-safe via props)
+if (props.get('ECOM_START_MS') == null) {
+    synchronized (props) {
+        if (props.get('ECOM_START_MS') == null) {
+            props.put('ECOM_START_MS', System.currentTimeMillis().toString())
+        }
+    }
+}
+
+def startMs     = props.get('ECOM_START_MS').toLong()
+def elapsed     = (System.currentTimeMillis() - startMs) / 1000.0
+
+// Read load-profile parameters from ALT environment variables
+def minRPS      = (System.getenv('min_rps')        ?: '10000').toDouble()
+def maxRPS      = (System.getenv('max_rps')        ?: '100000').toDouble()
+def rampUpSec   = (System.getenv('ramp_up_phase')  ?: '900').toDouble()
+def holdSec     = (System.getenv('hold_phase')     ?: '300').toDouble()
+def rampDownSec = (System.getenv('ramp_down_phase') ?: '900').toDouble()
+def totalVUs    = (System.getenv('total_vus')        ?: '3000').toDouble()
+
+// Compute current target RPS based on phase
+def targetRPS
+if (elapsed &lt; rampUpSec) {
+    // Phase 1: linear ramp from minRPS to maxRPS
+    targetRPS = minRPS + (maxRPS - minRPS) * (elapsed / rampUpSec)
+} else if (elapsed &lt; rampUpSec + holdSec) {
+    // Phase 2: hold at peak
+    targetRPS = maxRPS
+} else if (elapsed &lt; rampUpSec + holdSec + rampDownSec) {
+    // Phase 3: linear ramp down from maxRPS to minRPS
+    def phase3Elapsed = elapsed - rampUpSec - holdSec
+    targetRPS = maxRPS - (maxRPS - minRPS) * (phase3Elapsed / rampDownSec)
+} else {
+    // Phase 4: cooldown at minRPS
+    targetRPS = minRPS
+}
+
+// CTT mode 0 = per-thread throughput (samples/minute)
+// This works correctly with multiple ALT engine instances
+def perThreadRPM = (targetRPS / totalVUs) * 60.0
+vars.put('targetThroughput', String.valueOf(Math.max(perThreadRPM, 6.0)))
+          </stringProp>
+        </JSR223PreProcessor>
+        <hashTree/>
+
+        <!-- Constant Throughput Timer: throttle each thread to the computed target -->
+        <ConstantThroughputTimer guiclass="TestBeanGUI" testclass="ConstantThroughputTimer" testname="Load Profile Timer" enabled="true">
+          <doubleProp>
+            <name>throughput</name>
+            <value>0.0</value>
+          </doubleProp>
+          <stringProp name="throughput">${targetThroughput}</stringProp>
+          <intProp name="calcMode">0</intProp>
+        </ConstantThroughputTimer>
+        <hashTree/>
+
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="eCommerce Request" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">${__groovy(System.getenv('webapp_host') ?: 'localhost')}</stringProp>
+          <stringProp name="HTTPSampler.port"/>
+          <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">30000</stringProp>
+          <stringProp name="HTTPSampler.protocol">${__groovy(System.getenv('webapp_protocol') ?: 'https')}</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding"/>
+          <stringProp name="HTTPSampler.path">${__groovy(System.getenv('webapp_path') ?: '/')}</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+          <stringProp name="HTTPSampler.embedded_url_re"/>
+          <stringProp name="HTTPSampler.implementation">Java</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Summary Report" enabled="true">
+            <boolProp name="ResultCollector.error_logging">false</boolProp>
+            <objProp>
+              <name>saveConfig</name>
+              <value class="SampleSaveConfiguration">
+                <time>true</time>
+                <latency>true</latency>
+                <timestamp>true</timestamp>
+                <success>true</success>
+                <label>true</label>
+                <code>true</code>
+                <message>true</message>
+                <threadName>true</threadName>
+                <dataType>true</dataType>
+                <encoding>false</encoding>
+                <assertions>false</assertions>
+                <subresults>false</subresults>
+                <responseData>false</responseData>
+                <samplerData>false</samplerData>
+                <xml>false</xml>
+                <fieldNames>true</fieldNames>
+                <responseHeaders>false</responseHeaders>
+                <requestHeaders>false</requestHeaders>
+                <responseDataOnError>false</responseDataOnError>
+                <saveAssertionResultsFailureMessage>false</saveAssertionResultsFailureMessage>
+                <assertionsResultsToSave>0</assertionsResultsToSave>
+                <bytes>true</bytes>
+                <sentBytes>true</sentBytes>
+                <url>true</url>
+                <threadCounts>true</threadCounts>
+                <idleTime>true</idleTime>
+                <connectTime>true</connectTime>
+              </value>
+            </objProp>
+            <stringProp name="filename"/>
+          </ResultCollector>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

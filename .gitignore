@@ -56,8 +56,8 @@ az.sess
 artifacts/
 tests/scale-matrix*/
 tests/full-comparison/
-*.png
-*.jpg
+/*.png
+/*.jpg
 
 # Session-specific files
 first-windows-run-report.md

@@ -2,6 +2,10 @@
 
 This repository provides an opinionated, end-to-end harness for performance testing web/API workloads on Azure Container Apps. It bundles infrastructure-as-code templates, a Python-based CLI orchestrator, Azure Load Testing integrations, and a simulation app so customers can iterate on cost and performance quickly.
 
+![Test Configuration UI](docs/images/ui-config.png)
+
+![Results Comparison](docs/images/ui-results.png)
+
 ## Choose Your Path
 
 | Method | What You Need | Time to First Test |

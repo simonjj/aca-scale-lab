@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,10 +48,40 @@ def _resolve_az() -> str:
     return "az"
 
 
+async def _resolve_subscription_id() -> str:
+    """Resolve the current Azure subscription ID dynamically."""
+    try:
+        from azure.identity import DefaultAzureCredential
+        from azure.mgmt.resource import SubscriptionClient
+        cred = DefaultAzureCredential()
+        client = SubscriptionClient(cred)
+        # Get first subscription
+        for sub in client.subscriptions.list():
+            return sub.subscription_id
+    except Exception:
+        pass
+    # Fallback: use az CLI
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            _resolve_az(), "account", "show", "--query", "id", "-o", "tsv",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await proc.communicate()
+        if proc.returncode == 0:
+            return stdout.decode().strip()
+    except Exception:
+        pass
+    return "unknown"
+
+
 # ── Config Generation ─────────────────────────────────────────────────────────
 
-def generate_config(plan: TestPlanRequest, wp: WorkloadProfile) -> Dict[str, Any]:
-    """Build a harness-compatible YAML config dict for one workload profile."""
+def generate_config(plan: TestPlanRequest, wp: WorkloadProfile, all_profiles: Optional[List[WorkloadProfile]] = None) -> Dict[str, Any]:
+    """Build a harness-compatible YAML config dict for one workload profile.
+    
+    When all_profiles is provided, embeds every dedicated profile into the config
+    so the shared ACA environment is provisioned with all profiles in a single deployment.
+    """
     intensity = INTENSITY_DEFAULTS[plan.intensity.value]
     scaling = SCALING_DEFAULTS[plan.scaling.value]
     wp_spec = WP_SPECS[wp.value]
@@ -82,8 +113,9 @@ def generate_config(plan: TestPlanRequest, wp: WorkloadProfile) -> Dict[str, Any
                 "location": plan.location,
             },
             "container_apps": {
-                "environment_name": "scale-lab-env",
+                "environment_name": os.environ.get("AZURE_CONTAINER_ENV_NAME", "scale-lab-env"),
                 "compute_type": wp_spec["compute_type"],
+                "use_existing_environment": bool(os.environ.get("AZURE_CONTAINER_ENV_NAME")),
                 "resources": {"cpu": "1", "memory": "2Gi"},
                 "scaling": {
                     "min_replicas": min_r,
@@ -100,8 +132,9 @@ def generate_config(plan: TestPlanRequest, wp: WorkloadProfile) -> Dict[str, Any
         },
         "load_testing": {
             "azure_load_testing": {
-                "resource_name": "scale-lab-alt",
+                "resource_name": os.environ.get("AZURE_LOAD_TESTING_NAME", "scale-lab-alt"),
                 "location": plan.location,
+                "provision": not bool(os.environ.get("AZURE_LOAD_TESTING_NAME")),
             },
             "scenarios": [
                 {
@@ -141,11 +174,26 @@ def generate_config(plan: TestPlanRequest, wp: WorkloadProfile) -> Dict[str, Any
         ca["workload_profile_min_nodes"] = 3
         ca["workload_profile_max_nodes"] = 10
 
+    # Embed all dedicated profiles so the shared environment gets every profile
+    profiles_to_use = all_profiles if all_profiles else [wp]
+    dedicated_specs = []
+    for p in profiles_to_use:
+        ps = WP_SPECS[p.value]
+        if ps["compute_type"] == "dedicated":
+            dedicated_specs.append({
+                "name": p.value,
+                "workload_profile_type": p.value,
+                "min_nodes": 3,
+                "max_nodes": 10,
+            })
+    if dedicated_specs:
+        config["deployment"]["container_apps"]["all_workload_profiles"] = dedicated_specs
+
     return config
 
 
 def generate_all_configs(plan: TestPlanRequest) -> List[Dict[str, Any]]:
-    return [generate_config(plan, wp) for wp in plan.workload_profiles]
+    return [generate_config(plan, wp, all_profiles=plan.workload_profiles) for wp in plan.workload_profiles]
 
 
 # ── Pre-Flight ────────────────────────────────────────────────────────────────
@@ -277,25 +325,64 @@ async def execute_plan(plan: TestPlanRequest) -> str:
     return run_id
 
 
+async def _ensure_workload_profiles(rg: str, env_name: str, profiles) -> None:
+    """Pre-add dedicated workload profiles to the managed environment.
+
+    ARM validates container app templates against the *current* environment
+    state, so profiles must exist before the Bicep deployment runs.
+    """
+    for wp in profiles:
+        spec = WP_SPECS.get(wp.value, {})
+        if spec.get("compute_type") != "dedicated":
+            continue
+        _log.info(f"Ensuring workload profile {wp.value} on environment {env_name}")
+        cmd = [
+            "az", "containerapp", "env", "workload-profile", "add",
+            "--resource-group", rg,
+            "--name", env_name,
+            "--workload-profile-name", wp.value,
+            "--workload-profile-type", wp.value,
+            "--min-nodes", "3",
+            "--max-nodes", "10",
+        ]
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            decoded = stderr.decode(errors="replace")
+            # Profile already exists is OK
+            if "already exists" in decoded.lower() or "already configured" in decoded.lower():
+                _log.info(f"Workload profile {wp.value} already exists on {env_name}")
+            else:
+                _log.warning(f"Failed to add workload profile {wp.value}: {decoded}")
+        else:
+            _log.info(f"Workload profile {wp.value} added to {env_name}")
+
+
 async def _run_all(run_id: str, plan: TestPlanRequest) -> None:
     status = _RUNS[run_id]
-    results: List[Dict] = []
-    _log.info(f"[{run_id}] Starting run with {len(plan.workload_profiles)} profiles")
+    _log.info(f"[{run_id}] Starting run with {len(plan.workload_profiles)} profiles (parallel)")
 
     try:
-        for i, wp in enumerate(plan.workload_profiles):
-            status.status = "deploying"
-            status.current_profile = wp.value
-            status.profiles_done = i
+        # Resolve subscription ID once for all profiles
+        sub_id = await _resolve_subscription_id()
+        rg = plan.resource_group
+        env_name = os.environ.get("AZURE_CONTAINER_ENV_NAME", "scale-lab-env")
+        alt_name = os.environ.get("AZURE_LOAD_TESTING_NAME", "scale-lab-alt")
 
-            config = generate_config(plan, wp)
+        # Pre-provision dedicated workload profiles on the existing environment
+        # so that ARM template validation passes for container app deployments.
+        await _ensure_workload_profiles(rg, env_name, plan.workload_profiles)
+
+        # Prepare configs and pre-populate URLs for all profiles
+        tasks = []
+        for i, wp in enumerate(plan.workload_profiles):
+            config = generate_config(plan, wp, all_profiles=plan.workload_profiles)
             slug = _slug(f"{plan.name}-{wp.value}")
 
-            # Populate expected deployment URLs immediately
-            sub_id = "30501c6c-81f6-41ac-a388-d29cf43a020d"
-            rg = plan.resource_group
-            env_name = "scale-lab-env"
-            alt_name = "scale-lab-alt"
             portal_rg = f"https://portal.azure.com/#@/resource/subscriptions/{sub_id}/resourceGroups/{rg}/overview"
             portal_alt = f"https://portal.azure.com/#@/resource/subscriptions/{sub_id}/resourceGroups/{rg}/providers/Microsoft.LoadTestService/loadTests/{alt_name}/overview"
             status.deployment_urls[wp.value] = {
@@ -307,52 +394,77 @@ async def _run_all(run_id: str, plan: TestPlanRequest) -> None:
                 "portal_alt_url": portal_alt,
                 "app_url": "pending…",
             }
-            status.message = f"Deploying {wp.value} environment…"
-            _log.info(f"[{run_id}] Profile {i+1}/{len(plan.workload_profiles)}: {wp.value}")
 
             config_yaml = yaml.dump(config, default_flow_style=False)
-
-            # Write temp config
             tmp_dir = Path("artifacts/ui-runs") / run_id
             tmp_dir.mkdir(parents=True, exist_ok=True)
             cfg_path = tmp_dir / f"{_slug(wp.value)}.yaml"
             cfg_path.write_text(config_yaml, encoding="utf-8")
             _log.info(f"[{run_id}] Config written to {cfg_path}")
 
-            # Execute via the existing CLI harness (streams output for live status updates)
-            result = await _run_single(cfg_path, tmp_dir, wp.value, run_status=status)
+            tasks.append(_run_profile(run_id, wp, cfg_path, tmp_dir, status))
 
-            # Extract the actual app URL and ALT portal URL from the result report
-            report = result.get("report", {})
-            dep = report.get("deployment", {}) if isinstance(report, dict) else {}
-            app_url = dep.get("url", "")
-            if app_url and not app_url.startswith("http"):
-                app_url = f"https://{app_url}"
-            if app_url:
-                status.deployment_urls[wp.value]["app_url"] = app_url
+        status.status = "deploying"
+        status.message = f"Deploying {len(plan.workload_profiles)} profiles in parallel…"
 
-            # Extract ALT test run portal URL
-            execution = report.get("execution", {}) if isinstance(report, dict) else {}
-            details = execution.get("details", {}) if isinstance(execution, dict) else {}
-            cmd_payload = details.get("command_payload", {}) if isinstance(details, dict) else {}
-            portal_url = cmd_payload.get("portalUrl", "") if isinstance(cmd_payload, dict) else ""
-            if portal_url:
-                status.deployment_urls[wp.value]["alt_run_url"] = portal_url
+        # Run all profiles concurrently
+        results = await asyncio.gather(*tasks, return_exceptions=True)
 
-            _log.info(f"[{run_id}] Profile {wp.value} finished: exit_code={result.get('exit_code')}, output_len={len(result.get('output', ''))}")
-            results.append(result)
+        # Collect results, marking failures
+        final_results = []
+        for wp, result in zip(plan.workload_profiles, results):
+            if isinstance(result, Exception):
+                _log.error(f"[{run_id}] Profile {wp.value} failed: {result}")
+                final_results.append({
+                    "profile": wp.value,
+                    "exit_code": -1,
+                    "output": str(result),
+                    "report": {},
+                })
+            else:
+                final_results.append(result)
 
         status.status = "done"
         status.profiles_done = len(plan.workload_profiles)
         status.message = "All profiles completed"
-        status.results = results
+        status.results = final_results
         _log.info(f"[{run_id}] Run completed successfully")
 
     except Exception as exc:
         _log.error(f"[{run_id}] Run failed with exception: {exc}", exc_info=True)
         status.status = "failed"
         status.message = str(exc)
-        status.results = results
+
+
+async def _run_profile(run_id: str, wp, cfg_path: Path, tmp_dir: Path,
+                       run_status: RunStatus) -> Dict:
+    """Run a single profile deployment and test, updating status in real-time."""
+    _log.info(f"[{run_id}] Profile {wp.value}: starting")
+    result = await _run_single(cfg_path, tmp_dir, wp.value, run_status=run_status)
+
+    # Extract deployment URL from result
+    report = result.get("report", {})
+    dep = report.get("deployment", {}) if isinstance(report, dict) else {}
+    app_url = dep.get("url", "")
+    if app_url and not app_url.startswith("http"):
+        app_url = f"https://{app_url}"
+    if app_url:
+        run_status.deployment_urls[wp.value]["app_url"] = app_url
+
+    # Extract ALT test run portal URL
+    execution = report.get("execution", {}) if isinstance(report, dict) else {}
+    details = execution.get("details", {}) if isinstance(execution, dict) else {}
+    cmd_payload = details.get("command_payload", {}) if isinstance(details, dict) else {}
+    portal_url = cmd_payload.get("portalUrl", "") if isinstance(cmd_payload, dict) else ""
+    if portal_url:
+        run_status.deployment_urls[wp.value]["alt_run_url"] = portal_url
+
+    run_status.profiles_done = sum(
+        1 for k, v in run_status.deployment_urls.items()
+        if v.get("app_url", "pending…") != "pending…"
+    )
+    _log.info(f"[{run_id}] Profile {wp.value} finished: exit_code={result.get('exit_code')}")
+    return result
 
 
 async def _run_single(config_path: Path, artifacts_dir: Path, wp_name: str,
@@ -374,6 +486,31 @@ async def _run_single(config_path: Path, artifacts_dir: Path, wp_name: str,
     _log.info(f"[{wp_name}] harness_root={harness_root}, src_dir={src_dir}, exists={src_dir.exists()}")
     _log.info(f"[{wp_name}] config_path={config_path}")
 
+    import os
+    env_addition = {"PYTHONPATH": str(src_dir)}
+    env = {**os.environ, **env_addition}
+
+    # Ensure az CLI is logged in via managed identity before running the harness.
+    # The CMD entrypoint login may have failed silently; this guarantees a session.
+    client_id = os.environ.get("AZURE_CLIENT_ID", "")
+    if client_id:
+        login_cmd = [_resolve_az(), "login", "--identity", "--client-id", client_id,
+                     "--allow-no-subscriptions"]
+        _log.info(f"[{wp_name}] Ensuring az login via managed identity")
+        try:
+            login_proc = await asyncio.create_subprocess_exec(
+                *login_cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env=env,
+            )
+            login_out, _ = await login_proc.communicate()
+            _log.info(f"[{wp_name}] az login exit_code={login_proc.returncode}")
+            if login_proc.returncode != 0:
+                _log.warning(f"[{wp_name}] az login output: {login_out.decode(errors='replace')[:500]}")
+        except Exception as exc:
+            _log.warning(f"[{wp_name}] az login failed: {exc}")
+
     cmd = [
         "python", "-u", "-m", "cli",
         "--config", str(config_path),
@@ -382,11 +519,6 @@ async def _run_single(config_path: Path, artifacts_dir: Path, wp_name: str,
         "--skip-cleanup",
     ]
     _log.info(f"[{wp_name}] Running command: {' '.join(cmd)}")
-
-    env_addition = {"PYTHONPATH": str(src_dir)}
-
-    import os
-    env = {**os.environ, **env_addition}
 
     collected_lines: List[str] = []
 

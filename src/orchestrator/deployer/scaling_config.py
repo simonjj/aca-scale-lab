@@ -35,4 +35,17 @@ def build_parameters(config: DeploymentConfiguration) -> Dict[str, Any]:
         params["workloadProfile"] = config.workload_profile
         params["workloadProfileMinNodes"] = config.workload_profile_min_nodes
         params["workloadProfileMaxNodes"] = config.workload_profile_max_nodes
+
+    # Pass all workload profiles so the environment is created with every needed
+    # profile in a single deployment (prevents multi-fabric profile overwrites).
+    if config.all_workload_profiles:
+        params["allWorkloadProfiles"] = [
+            {
+                "name": wp.name,
+                "workloadProfileType": wp.workload_profile_type,
+                "minimumCount": wp.min_nodes,
+                "maximumCount": wp.max_nodes,
+            }
+            for wp in config.all_workload_profiles
+        ]
     return params

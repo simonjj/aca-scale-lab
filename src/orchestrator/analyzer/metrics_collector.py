@@ -100,11 +100,14 @@ class MetricsCollector:
             "--output", "json",
         ]
 
-        # Retry up to 4 times (0s, 10s, 20s, 30s) for stats to appear
-        for attempt in range(4):
+        # Retry up to 10 times with 30s intervals (~5 min total) for stats to appear.
+        # ALT can take several minutes to finalise statistics after long test runs.
+        max_attempts = 10
+        wait_secs = 30
+        for attempt in range(max_attempts):
             if attempt > 0:
-                _LOG.info("Waiting %ds for ALT statistics to finalise (attempt %d/4)…", attempt * 10, attempt + 1)
-                time.sleep(attempt * 10)
+                _LOG.info("Waiting %ds for ALT statistics to finalise (attempt %d/%d)…", wait_secs, attempt + 1, max_attempts)
+                time.sleep(wait_secs)
 
             _LOG.info("Fetching ALT statistics: %s", " ".join(command))
             try:
@@ -115,6 +118,10 @@ class MetricsCollector:
                     v.get("sampleCount", 0) > 0 for v in stats.values() if isinstance(v, dict)
                 ):
                     return stats
+                run_status = payload.get("status", "").upper()
+                if run_status in ("FAILED", "CANCELLED"):
+                    _LOG.warning("ALT test run status is %s; skipping further retries.", run_status)
+                    break
             except (FileNotFoundError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
                 _LOG.warning("Failed to fetch ALT test-run show (%s).", exc)
 

@@ -8,9 +8,9 @@ Spin up a realistic performance testing lab on your laptop — a production-like
 
 ## 📋 Prerequisites
 
-| Tool | Version |
-|------|---------|
-| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | 4.x+ (with Compose V2) |
+| Tool | Version | Notes |
+|------|---------|-------|
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | 4.x+ (with Compose V2) | Allocate ≥ 4 GB RAM |
 
 That's it. Seriously.
 
@@ -96,6 +96,52 @@ RESPONSE_DELAY_MS=200 CPU_BURN_MS=50 ERROR_RATE=0.1 docker compose up --build
 
 ---
 
+## 🔌 Bring Your Own App
+
+Want to load-test **your** service instead of the simulation app? Replace the `simulation-app` service in `docker-compose.yaml` with your own container:
+
+```yaml
+services:
+  simulation-app:                # keep the service name so JMeter can reach it
+    image: myregistry.azurecr.io/my-app:latest   # ← your image
+    ports:
+      - "8080:80"
+    environment:
+      PORT: "80"                 # whatever your app needs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+```
+
+**Requirements for your app:**
+- Expose an HTTP endpoint on the port mapped above (default `80`)
+- Provide a healthcheck path (update the `healthcheck.test` command to match)
+- JMeter will hit `http://simulation-app:80/` by default — if your app serves on a different path, update the JMeter variables:
+
+```bash
+docker compose run --rm load-test \
+  -n -t /tests/baseline.jmx \
+  -JTARGET_HOST=simulation-app \
+  -JTARGET_PORT=80 \
+  -JTARGET_PROTOCOL=http \
+  -JTHREADS=50 -JDURATION=120 -JRAMP_UP=30 \
+  -l /results/results.jtl -e -o /results/dashboard
+```
+
+> **Tip:** If your app is already running outside Docker (e.g., on `localhost:3000`), use `host.docker.internal` as the target host instead of replacing the service:
+> ```bash
+> docker compose run --rm load-test \
+>   -n -t /tests/baseline.jmx \
+>   -JTARGET_HOST=host.docker.internal -JTARGET_PORT=3000 \
+>   -JTHREADS=50 -JDURATION=120 -JRAMP_UP=30 \
+>   -l /results/results.jtl -e -o /results/dashboard
+> ```
+
+---
+
 ## 🛒 Run the eCommerce Ramp Scenario
 
 Want to simulate a traffic spike instead of a steady baseline? Swap the test plan:
@@ -132,8 +178,11 @@ docker compose down
 # Also wipe the built images
 docker compose down --rmi local
 
-# Clear results for a fresh run
+# Clear results for a fresh run (macOS/Linux)
 rm -rf results/dashboard results/results.jtl
+
+# Clear results for a fresh run (Windows PowerShell)
+# Remove-Item -Recurse -Force results/dashboard, results/results.jtl
 ```
 
 > **Tip:** JMeter won't overwrite an existing `/results/dashboard` directory. Always clear results between runs.

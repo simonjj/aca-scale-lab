@@ -105,6 +105,17 @@ az group delete --name rg-aca-scalelab --yes --no-wait
 
 ---
 
+## Troubleshooting
+
+| Issue | Fix |
+|-------|-----|
+| Copilot prompt doesn't work | Ensure `.github/copilot-instructions.md` exists; try pasting the guide content directly into chat |
+| `azd up` fails | Run `azd auth login` first; check your subscription has Container Apps available in the chosen region |
+| ALT extension missing | Run `az extension add --name load` |
+| Container image pull error | The default `simon.azurecr.io/simulation-app:latest` is a sample; for custom apps, push to your own ACR |
+
+---
+
 ## Choose Your Path
 
 | I want to... | Do this |

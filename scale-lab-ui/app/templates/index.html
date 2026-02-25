@@ -18,7 +18,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 
 /* ── Layout ─────────────────────────────────────── */
 .app { max-width: 960px; margin: 0 auto; padding: 24px 20px; }
-header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
+header { display: flex; align-items: center; gap: 16px; margin-bottom: 32px; }
+header img { height: 80px; width: auto; }
 header h1 { font-size: 1.6em; }
 header .tag { background: var(--accent); color: #000; font-size: .7em; padding: 2px 10px; border-radius: 20px; font-weight: 600; }
 
@@ -126,8 +127,8 @@ button { padding: 10px 24px; border-radius: 8px; border: none; font-size: .9em; 
 
 <!-- Header -->
 <header>
-  <h1>🚀 ACA Scale Lab</h1>
-  <span class="tag">Azure Container Apps</span>
+  <img src="/static/asl-logo.png" alt="Scale Lab">
+  <h1>Azure Container Apps</h1>
 </header>
 
 <!-- Stepper -->
@@ -210,20 +211,6 @@ button { padding: 10px 24px; border-radius: 8px; border: none; font-size: .9em; 
   <div style="margin-top:20px;">
     <div class="form-row">
       <div><label>Test Name</label><input type="text" id="test-name" value="scale-test" maxlength="50"></div>
-      <div><label>Azure Region</label>
-        <select id="location">
-          <option value="swedencentral" selected>Sweden Central</option>
-          <option value="eastus">East US</option>
-          <option value="westus2">West US 2</option>
-          <option value="westeurope">West Europe</option>
-          <option value="northeurope">North Europe</option>
-          <option value="eastasia">East Asia</option>
-          <option value="australiaeast">Australia East</option>
-        </select>
-      </div>
-    </div>
-    <div class="form-row">
-      <div><label>Resource Group</label><input type="text" id="rg" value="rg-scale-lab-ui"></div>
       <div><label>Container Image</label><input type="text" id="image" value="simon.azurecr.io/simulation-app:latest"></div>
     </div>
   </div>
@@ -271,6 +258,7 @@ button { padding: 10px 24px; border-radius: 8px; border: none; font-size: .9em; 
 
   <div id="report-container" class="hidden">
     <h2 style="margin-top:32px;">📊 Results</h2>
+    <div id="report-downloads" style="margin-bottom:16px;"></div>
 
     <div class="chart-row">
       <div class="chart-box"><canvas id="chart-latency"></canvas></div>
@@ -415,8 +403,6 @@ function buildPlan() {
     workload_profiles: state.selectedWPs,
     intensity: state.intensity,
     scaling: state.scaling,
-    resource_group: document.getElementById('rg').value,
-    location: document.getElementById('location').value,
     container_image: document.getElementById('image').value,
   };
   if (state.appProfile === 'advanced') {
@@ -459,9 +445,9 @@ async function runPreflight() {
       <div class="desc">${scaling.min_replicas}→${scaling.max_replicas} replicas · cR=${scaling.concurrent_requests}</div>
     </div>
     <div class="summary-card">
-      <h4>Region</h4>
-      <div class="val">${plan.location}</div>
-      <div class="desc">RG: ${plan.resource_group}</div>
+      <h4>Infrastructure</h4>
+      <div class="val">Auto-configured</div>
+      <div class="desc">Region &amp; RG from deployment environment</div>
     </div>
   `;
 
@@ -573,6 +559,16 @@ const CHART_COLORS = ['#3fb950', '#56d364', '#1f6feb', '#58a6ff', '#d29922', '#f
 function renderReport(results) {
   document.getElementById('report-container').classList.remove('hidden');
   document.getElementById('run-subtitle').textContent = 'Test complete — results below';
+
+  // Report download buttons
+  const dlContainer = document.getElementById('report-downloads');
+  dlContainer.innerHTML = results.map(r => {
+    const hasReport = r.report?.report?.path;
+    if (!hasReport) return '';
+    const viewUrl = `/api/report/${state.runId}/${encodeURIComponent(r.profile)}`;
+    return `<a href="${viewUrl}" target="_blank" class="btn btn-secondary" style="margin-right:8px;">
+      📄 ${r.profile} Report ↗</a>`;
+  }).join('') || '<span style="color:var(--muted);font-size:.85em;">No HTML reports generated (metrics may have been synthetic)</span>';
 
   const profiles = results.map(r => r.profile);
   const summaries = results.map(r => r.report?.report?.summary || {});

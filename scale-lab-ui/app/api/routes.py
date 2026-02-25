@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Dict, List
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import HTMLResponse
 
 from ..engine import execute_plan, generate_all_configs, get_run, list_runs, run_preflight
 from ..models import (
@@ -62,3 +64,22 @@ async def get_run_status(run_id: str) -> RunStatus:
 @router.get("/runs")
 async def get_all_runs() -> List[RunStatus]:
     return list_runs()
+
+
+@router.get("/report/{run_id}/{profile}")
+async def get_report(run_id: str, profile: str):
+    """Serve the generated HTML report for a completed test profile."""
+    status = get_run(run_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if not status.results:
+        raise HTTPException(status_code=404, detail="No results yet")
+
+    for result in status.results:
+        if result.get("profile", "").lower() == profile.lower():
+            report_path = result.get("report", {}).get("report", {}).get("path", "")
+            if report_path and Path(report_path).exists():
+                return HTMLResponse(Path(report_path).read_text(encoding="utf-8"))
+            break
+
+    raise HTTPException(status_code=404, detail=f"Report not found for profile '{profile}'")

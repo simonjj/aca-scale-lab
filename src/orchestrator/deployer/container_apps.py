@@ -71,8 +71,11 @@ class ContainerAppsDeployer:
         for key, value in scaling_params.items():
             parameters[key] = {"value": value}
 
-        if config.load_testing_resource:
+        if config.load_testing_resource and config.load_testing_resource.provision:
             parameters["loadTestingResourceName"] = {"value": config.load_testing_resource.resource_name}
+
+        if config.deployment.use_existing_environment:
+            parameters["useExistingEnvironment"] = {"value": True}
 
         deployment_name = f"aca-perf-{uuid.uuid4().hex[:8]}"
         params_path = self._write_parameters(parameters)

@@ -66,6 +66,7 @@ final-e2e-test-report.md
 ecommerce-test.yaml
 git-instructions.md
 post-e2e-run-instructions.md
+project-finalization-stage.md
 queries-analytics.md
 queries-ops.md
 error.png
@@ -77,3 +78,4 @@ uv.lock
 
 # pytest cache
 .pytest_cache/
+quickstart/results/

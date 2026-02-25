@@ -33,7 +33,8 @@ COPY load-tests/ ./load-tests/
 COPY schemas/ ./schemas/
 COPY templates/ ./templates/
 
-# Copy UI app
+# Copy UI app (ARG busts cache when static assets change)
+ARG CACHE_BUST=1
 COPY scale-lab-ui/app/ ./scale-lab-ui/app/
 
 # Set PYTHONPATH so the CLI harness modules are importable
@@ -41,4 +42,4 @@ ENV PYTHONPATH=/app/src
 
 EXPOSE 8080
 
-CMD ["sh", "-c", "az login --identity --allow-no-subscriptions 2>/dev/null || true && uvicorn scale-lab-ui.app.main:app --host 0.0.0.0 --port 8080"]
+CMD ["sh", "-c", "az login --identity --client-id ${AZURE_CLIENT_ID:-} --allow-no-subscriptions 2>/dev/null || true && uvicorn scale-lab-ui.app.main:app --host 0.0.0.0 --port 8080"]

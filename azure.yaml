@@ -9,9 +9,14 @@ infra:
   path: ./infra
   module: main
 
-# No application services to deploy via azd — infrastructure only.
-# The simulation app is deployed as a container image via Bicep.
-# Use the CLI tool to run tests after deployment.
+services:
+  scale-lab-ui:
+    host: containerapp
+    language: docker
+    docker:
+      path: ./scale-lab-ui/Dockerfile
+      context: .
+      remoteBuild: true
 
 hooks:
   postprovision:
@@ -23,24 +28,18 @@ hooks:
         Write-Host "  ACA Scale Lab — Deployment Complete! " -ForegroundColor Green
         Write-Host "============================================" -ForegroundColor Green
         Write-Host ""
-        Write-Host "Your simulation app is live at:"
+        Write-Host "Simulation app:" -ForegroundColor Yellow
         Write-Host "  $env:AZURE_CONTAINER_APP_URL" -ForegroundColor Cyan
         Write-Host ""
+        Write-Host "Scale Lab UI (tooling + tests):" -ForegroundColor Yellow
+        Write-Host "  $env:AZURE_TOOLING_APP_URL" -ForegroundColor Cyan
+        Write-Host ""
         Write-Host "Next steps:" -ForegroundColor Yellow
-        Write-Host "  1. Install Python dependencies:"
-        Write-Host "     pip install -r requirements.txt"
-        Write-Host ""
-        Write-Host "  2. Generate a test config pointing to your app:"
-        Write-Host "     python -m cli init --output my-test.yaml"
-        Write-Host ""
-        Write-Host "  3. Edit my-test.yaml — set external_url to:"
-        Write-Host "     $env:AZURE_CONTAINER_APP_URL" -ForegroundColor Cyan
-        Write-Host ""
-        Write-Host "  4. Run a performance test:"
-        Write-Host "     python -m cli --config my-test.yaml run"
-        Write-Host ""
-        Write-Host "  5. View the report:"
-        Write-Host "     python -m cli report --list"
+        Write-Host "  • Open the Scale Lab UI above to run multi-fabric tests"
+        Write-Host "  • Or use the CLI locally:"
+        Write-Host "    pip install -r requirements.txt"
+        Write-Host "    cd src && python -m cli init --output my-test.yaml"
+        Write-Host "    python -m cli --config my-test.yaml run"
         Write-Host ""
         Write-Host "Documentation: https://github.com/simonjj/aca-scaler-lab"
         Write-Host ""
@@ -53,15 +52,18 @@ hooks:
         echo "  ACA Scale Lab — Deployment Complete!"
         echo "============================================"
         echo ""
-        echo "Your simulation app is live at:"
+        echo "Simulation app:"
         echo "  ${AZURE_CONTAINER_APP_URL}"
         echo ""
+        echo "Scale Lab UI (tooling + tests):"
+        echo "  ${AZURE_TOOLING_APP_URL}"
+        echo ""
         echo "Next steps:"
-        echo "  1. pip install -r requirements.txt"
-        echo "  2. python -m cli init --output my-test.yaml"
-        echo "  3. Edit my-test.yaml — set external_url to: ${AZURE_CONTAINER_APP_URL}"
-        echo "  4. python -m cli --config my-test.yaml run"
-        echo "  5. python -m cli report --list"
+        echo "  • Open the Scale Lab UI above to run multi-fabric tests"
+        echo "  • Or use the CLI locally:"
+        echo "    pip install -r requirements.txt"
+        echo "    cd src && python -m cli init --output my-test.yaml"
+        echo "    python -m cli --config my-test.yaml run"
         echo ""
         echo "Documentation: https://github.com/simonjj/aca-scaler-lab"
         echo ""

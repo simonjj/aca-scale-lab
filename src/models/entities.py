@@ -41,6 +41,14 @@ class ApplicationConfiguration:
 
 
 @dataclass
+class WorkloadProfileSpec:
+    name: str
+    workload_profile_type: str
+    min_nodes: int = 3
+    max_nodes: int = 10
+
+
+@dataclass
 class DeploymentConfiguration:
     compute_type: str
     resource_group: str
@@ -50,8 +58,10 @@ class DeploymentConfiguration:
     workload_profile: Optional[str] = None
     workload_profile_min_nodes: int = 3
     workload_profile_max_nodes: int = 10
+    all_workload_profiles: List[WorkloadProfileSpec] = field(default_factory=list)
     subscription_id: Optional[str] = None
     resources: ResourceAllocation = field(default_factory=ResourceAllocation)
+    use_existing_environment: bool = False
 
 
 @dataclass
@@ -78,6 +88,7 @@ class LoadTestScenario:
 class LoadTestingConfiguration:
     resource_name: str
     location: str
+    provision: bool = True  # False when ALT already exists (e.g. AZD deployment)
 
 
 @dataclass
@@ -156,6 +167,16 @@ def parse_test_configuration(payload: Dict[str, Any]) -> TestConfiguration:
             cpu_limit=resources_section.get("cpu"),
             memory_limit=resources_section.get("memory"),
         )
+        all_wp_items = deployment_section.get("all_workload_profiles", [])
+        all_wps = [
+            WorkloadProfileSpec(
+                name=item.get("name", ""),
+                workload_profile_type=item.get("workload_profile_type", item.get("name", "")),
+                min_nodes=int(item.get("min_nodes", 3)),
+                max_nodes=int(item.get("max_nodes", 10)),
+            )
+            for item in all_wp_items
+        ]
         deployment_cfg = DeploymentConfiguration(
             compute_type=deployment_section.get("compute_type", "consumption"),
             resource_group=azure_section.get("resource_group", ""),
@@ -165,11 +186,13 @@ def parse_test_configuration(payload: Dict[str, Any]) -> TestConfiguration:
             workload_profile=deployment_section.get("workload_profile"),
             workload_profile_min_nodes=deployment_section.get("workload_profile_min_nodes", 3),
             workload_profile_max_nodes=deployment_section.get("workload_profile_max_nodes", 10),
+            all_workload_profiles=all_wps,
             subscription_id=azure_section.get("subscription_id"),
             resources=ResourceAllocation(
                 cpu=resources_section.get("cpu"),
                 memory=resources_section.get("memory"),
             ),
+            use_existing_environment=deployment_section.get("use_existing_environment", False),
         )
     elif azure_section:
         # Minimal deployment config when only azure section is present (for external URL testing)
@@ -217,6 +240,7 @@ def parse_test_configuration(payload: Dict[str, Any]) -> TestConfiguration:
         load_testing_resource = LoadTestingConfiguration(
             resource_name=alt_section.get("resource_name", ""),
             location=alt_section.get("location", deployment_root.get("azure", {}).get("location", "")),
+            provision=alt_section.get("provision", True),
         )
 
     cleanup_section = payload.get("cleanup", {})

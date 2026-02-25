@@ -186,8 +186,8 @@ class TestPlanRequest(BaseModel):
     workload_profiles: List[WorkloadProfile] = Field(default=[WorkloadProfile.CONSUMPTION])
     intensity: IntensityPreset = IntensityPreset.MODERATE
     scaling: ScalingPreset = ScalingPreset.DEFAULT
-    resource_group: str = Field(default="rg-scale-lab-ui")
-    location: str = Field(default="swedencentral")
+    resource_group: str = Field(default=None)
+    location: str = Field(default=None)
     container_image: str = Field(default="simon.azurecr.io/simulation-app:latest")
 
     # Advanced overrides (optional)
@@ -195,6 +195,13 @@ class TestPlanRequest(BaseModel):
     virtual_users: Optional[int] = None
     min_replicas: Optional[int] = None
     max_replicas: Optional[int] = None
+
+    def model_post_init(self, __context) -> None:
+        import os
+        if self.resource_group is None:
+            self.resource_group = os.environ.get("AZURE_RESOURCE_GROUP", "rg-scale-lab-ui")
+        if self.location is None:
+            self.location = os.environ.get("AZURE_LOCATION", "swedencentral")
 
 
 class PreflightResult(BaseModel):

@@ -29,8 +29,11 @@ param maxReplicas int = 5
 @description('Scaling rules for the container app.')
 param scaleRules array = []
 
-@description('Workload profile name when using dedicated compute.')
+@description('Workload profile name for this container app (empty = Consumption).')
 param workloadProfile string = ''
+
+@description('All workload profiles to provision on the environment (supports multi-fabric).')
+param allWorkloadProfiles array = []
 
 @description('CPU allocation per replica.')
 param containerCpu string = '0.5'
@@ -43,6 +46,9 @@ param workloadProfileMinNodes int = 3
 
 @description('Maximum node count for dedicated workload profile.')
 param workloadProfileMaxNodes int = 10
+
+@description('When true, reference an existing managed environment instead of creating one. Use for AZD deployments where the env is pre-provisioned.')
+param useExistingEnvironment bool = false
 
 var logAnalyticsName = '${environmentName}-logs'
 
@@ -83,7 +89,7 @@ var scaleSettingsBase = {
 
 var scaleSettings = scaleSettingsBase
 
-resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = if (!useExistingEnvironment) {
   name: logAnalyticsName
   location: location
   properties: {
@@ -97,7 +103,32 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
   }
 }
 
-resource managedEnvironment 'Microsoft.App/managedEnvironments@2023-05-01' = {
+// Build the full list of workload profiles for the environment.
+// Always includes Consumption; adds each profile from allWorkloadProfiles (multi-fabric),
+// or falls back to the single workloadProfile param for backward compatibility.
+var dedicatedProfiles = !empty(allWorkloadProfiles) ? allWorkloadProfiles : (workloadProfile != '' ? [
+  {
+    name: workloadProfile
+    workloadProfileType: workloadProfile
+    minimumCount: workloadProfileMinNodes
+    maximumCount: workloadProfileMaxNodes
+  }
+] : [])
+
+var computedWorkloadProfiles = union([
+  {
+    name: 'Consumption'
+    workloadProfileType: 'Consumption'
+  }
+], dedicatedProfiles)
+
+// When the environment already exists (AZD deployment), reference it to avoid
+// parallel deployment races. Otherwise create it from scratch.
+resource existingEnvironment 'Microsoft.App/managedEnvironments@2023-05-01' existing = if (useExistingEnvironment) {
+  name: environmentName
+}
+
+resource newEnvironment 'Microsoft.App/managedEnvironments@2023-05-01' = if (!useExistingEnvironment) {
   name: environmentName
   location: location
   properties: {
@@ -108,31 +139,17 @@ resource managedEnvironment 'Microsoft.App/managedEnvironments@2023-05-01' = {
         sharedKey: logAnalytics.listKeys().primarySharedKey
       }
     }
-    workloadProfiles: workloadProfile == '' ? [
-      {
-        name: 'Consumption'
-        workloadProfileType: 'Consumption'
-      }
-    ] : [
-      {
-        name: 'Consumption'
-        workloadProfileType: 'Consumption'
-      }
-      {
-        name: workloadProfile
-        workloadProfileType: workloadProfile
-        minimumCount: workloadProfileMinNodes
-        maximumCount: workloadProfileMaxNodes
-      }
-    ]
+    workloadProfiles: computedWorkloadProfiles
   }
 }
+
+var environmentId = useExistingEnvironment ? existingEnvironment.id : newEnvironment.id
 
 resource containerApp 'Microsoft.App/containerApps@2023-05-01' = {
   name: containerAppName
   location: location
   properties: {
-    managedEnvironmentId: managedEnvironment.id
+    managedEnvironmentId: environmentId
     workloadProfileName: workloadProfile == '' ? 'Consumption' : workloadProfile
     configuration: {
       ingress: {

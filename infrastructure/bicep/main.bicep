@@ -32,6 +32,9 @@ param scaleRules array = []
 @description('Workload profile name (required for dedicated compute).')
 param workloadProfile string = ''
 
+@description('All workload profiles to provision on the environment (supports multi-fabric).')
+param allWorkloadProfiles array = []
+
 @description('Minimum node count for dedicated workload profile.')
 param workloadProfileMinNodes int = 3
 
@@ -47,6 +50,9 @@ param containerMemory string = '1Gi'
 @description('Azure Load Testing resource name (optional).')
 param loadTestingResourceName string = ''
 
+@description('When true, reference an existing managed environment instead of creating one.')
+param useExistingEnvironment bool = false
+
 module containerApp 'modules/container-apps.bicep' = {
   name: '${containerAppName}-deployment'
   params: {
@@ -61,10 +67,12 @@ module containerApp 'modules/container-apps.bicep' = {
     maxReplicas: maxReplicas
     scaleRules: scaleRules
     workloadProfile: workloadProfile
+    allWorkloadProfiles: allWorkloadProfiles
     workloadProfileMinNodes: workloadProfileMinNodes
     workloadProfileMaxNodes: workloadProfileMaxNodes
     containerCpu: containerCpu
     containerMemory: containerMemory
+    useExistingEnvironment: useExistingEnvironment
   }
 }
 
